@@ -94,23 +94,121 @@ EOF
 TEMPORAL_DB_DIR="${TEMPORAL_DB_DIR:-/temporal}"
 mkdir -p "$TEMPORAL_DB_DIR"
 
-echo "[start] launching Temporal dev server..."
+TEMPORAL_DB="$TEMPORAL_DB_DIR/temporal.db"
+# Largest the SQLite write-ahead log may get before Temporal is restarted.
+TEMPORAL_WAL_MAX_MB="${TEMPORAL_WAL_MAX_MB:-2048}"
+# Shortest time between two restarts for the log size.
+TEMPORAL_WAL_RESTART_GAP="${TEMPORAL_WAL_RESTART_GAP:-3600}"
+# Fill level of the volume that is worth a message.
+TEMPORAL_DISK_ALERT_PERCENT="${TEMPORAL_DISK_ALERT_PERCENT:-80}"
+
+# Always logged, and posted to Discord when TEMPORAL_ALERT_WEBHOOK_URL (or
+# DISCORD_WEBHOOK_URL) is set. Mentions nobody and never fails the caller.
+temporal_alert() {
+  echo "[temporal] $1"
+  url="${TEMPORAL_ALERT_WEBHOOK_URL:-$DISCORD_WEBHOOK_URL}"
+  [ -n "$url" ] || return 0
+  curl -s -m 10 -o /dev/null -H 'Content-Type: application/json' \
+    -d "{\"content\":\"Voholabs Studio scheduler: $1\",\"allowed_mentions\":{\"parse\":[]}}" \
+    "$url" || true
+}
+
+temporal_wal_mb() {
+  bytes=$(wc -c < "$TEMPORAL_DB-wal" 2>/dev/null || echo 0)
+  echo $(( ${bytes:-0} / 1048576 ))
+}
+
 # WAL with synchronous=normal makes SQLite sync to disk at checkpoints rather
 # than on every commit, so a slow volume does not time Temporal out.
 # gRPC and the web UI listen on loopback only: the backend and orchestrator in
 # this container reach it at localhost:7233, and the UI stays reachable from a
 # shell inside the container (railway ssh) without being exposed to anything
 # else on the private network.
-temporal server start-dev \
-  --ip 127.0.0.1 \
-  --port 7233 \
-  --ui-ip 127.0.0.1 \
-  --ui-port 8233 \
-  --db-filename "$TEMPORAL_DB_DIR/temporal.db" \
-  --namespace default \
-  --sqlite-pragma journal_mode=wal \
-  --sqlite-pragma synchronous=normal \
-  --log-level error &
+run_temporal() {
+  temporal server start-dev \
+    --ip 127.0.0.1 \
+    --port 7233 \
+    --ui-ip 127.0.0.1 \
+    --ui-port 8233 \
+    --db-filename "$TEMPORAL_DB" \
+    --namespace default \
+    --sqlite-pragma journal_mode=wal \
+    --sqlite-pragma synchronous=normal \
+    --log-level error &
+  temporal_pid=$!
+}
+
+stop_temporal() {
+  kill -TERM "$temporal_pid" 2>/dev/null || true
+  n=0
+  while kill -0 "$temporal_pid" 2>/dev/null && [ "$n" -lt 30 ]; do
+    n=$((n + 1))
+    sleep 1
+  done
+  kill -KILL "$temporal_pid" 2>/dev/null || true
+  wait "$temporal_pid" 2>/dev/null || true
+}
+
+# Only while Temporal is stopped: move everything in the write-ahead log into
+# the database file and empty the log. Nothing is lost if this fails, the log
+# is then read again on the next start.
+compact_temporal_db() {
+  [ -f "$TEMPORAL_DB" ] || return 0
+  python3 -c '
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1], timeout=60)
+db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+db.close()
+' "$TEMPORAL_DB" || echo "[temporal] could not empty the write-ahead log (continuing)"
+}
+
+# Keeps the Temporal dev server running for the life of the container.
+# A while after it starts, the dev server keeps a read lock on its SQLite
+# write-ahead log, so the log is never emptied while the process lives and it
+# grows until the volume is full, at which point nothing can be scheduled or
+# published. Restarting only Temporal (a few seconds, the app processes stay
+# up and reconnect) releases the lock, so this restarts it whenever the log
+# passes TEMPORAL_WAL_MAX_MB. It also starts Temporal again if it exits, and
+# says so when the volume is filling up for any other reason.
+supervise_temporal() {
+  last_alert=0
+  last_disk_alert=0
+  while true; do
+    compact_temporal_db
+    run_temporal
+    started=$(date +%s)
+    reason=exit
+    while kill -0 "$temporal_pid" 2>/dev/null; do
+      sleep "${TEMPORAL_CHECK_SECONDS:-60}"
+      now=$(date +%s)
+      wal=$(temporal_wal_mb)
+      if [ "$wal" -ge "$TEMPORAL_WAL_MAX_MB" ] && [ $((now - started)) -ge "$TEMPORAL_WAL_RESTART_GAP" ]; then
+        echo "[temporal] write-ahead log is ${wal} MB (limit ${TEMPORAL_WAL_MAX_MB} MB): restarting Temporal to empty it"
+        reason=wal
+        stop_temporal
+        break
+      fi
+      used=$(df -P "$TEMPORAL_DB_DIR" 2>/dev/null | awk 'NR==2 { sub("%", "", $5); print $5 }')
+      if [ "${used:-0}" -ge "$TEMPORAL_DISK_ALERT_PERCENT" ] && [ $((now - last_disk_alert)) -ge 21600 ]; then
+        last_disk_alert=$now
+        temporal_alert "the Temporal volume is ${used}% full (write-ahead log ${wal} MB). Publishing stops when it is full."
+      fi
+    done
+    if [ "$reason" = exit ]; then
+      wait "$temporal_pid" 2>/dev/null || true
+      now=$(date +%s)
+      # at most one message every 30 minutes, also when it keeps exiting
+      if [ $((now - last_alert)) -ge 1800 ]; then
+        last_alert=$now
+        temporal_alert "the Temporal server stopped on its own after $((now - started))s and is being started again."
+      fi
+      sleep 5
+    fi
+  done
+}
+
+echo "[start] launching Temporal dev server..."
+supervise_temporal &
 
 # Wait for Temporal to accept connections (up to ~90s) so the backend's
 # search-attribute registration doesn't race it on boot.

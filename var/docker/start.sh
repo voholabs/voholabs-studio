@@ -114,7 +114,8 @@ temporal_alert() {
 }
 
 temporal_wal_mb() {
-  bytes=$(wc -c < "$TEMPORAL_DB-wal" 2>/dev/null || echo 0)
+  [ -f "$TEMPORAL_DB-wal" ] || { echo 0; return 0; }
+  bytes=$(wc -c < "$TEMPORAL_DB-wal" || echo 0)
   echo $(( ${bytes:-0} / 1048576 ))
 }
 

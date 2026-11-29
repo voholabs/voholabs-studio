@@ -86,7 +86,7 @@ jobs:
 
           # Restart the live container as it is. A redeploy would rebuild from
           # source, which can fail on its own (e.g. a font download).
-          LOOKUP=$(railway 'query($s:String!,$e:String!){deployments(first:1,input:{serviceId:$s,environmentId:$e,status:{in:[SUCCESS]}}){edges{node{id}}}}')
+          LOOKUP=$(railway 'query($s:String!,$e:String!){deployments(first:1,input:{serviceId:$s,environmentId:$e,status:{in:[SUCCESS]}}){edges{node{id}}}}' || true)
           DEPLOYMENT=$(echo "$LOOKUP" | jq -r '.data.deployments.edges[0].node.id // empty' 2>/dev/null || true)
           if [ -z "$DEPLOYMENT" ]; then
             alert "❌ Voholabs Studio: publishing has stalled and the watchdog could not find the live deployment to restart. Restart it by hand on Railway. Railway answered: $(echo "$LOOKUP" | head -c 200). Details: $FIRST"

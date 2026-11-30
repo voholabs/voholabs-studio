@@ -93,8 +93,11 @@ export interface AccessOrganization {
   subscription?: AccessSubscription | null;
   // The Plus fields of the wallet. A loader that leaves them out (or selects
   // only the id) reads as no Plus, so a missed select can only close the app,
-  // never open it.
-  wallet?: Partial<PlusFields & Pick<Wallet, 'id'>> | null;
+  // never open it. The period end may come as a serialized date.
+  wallet?: Partial<
+    Omit<PlusFields, 'plusPeriodEnd'> &
+      Pick<Wallet, 'id'> & { plusPeriodEnd: Date | string | null }
+  > | null;
 }
 
 type PlusFields = Pick<
@@ -102,9 +105,30 @@ type PlusFields = Pick<
   'plusSubscriptionId' | 'plusStatus' | 'plusPeriodEnd' | 'frozenAt'
 >;
 
-// `plusIsActive` reads a missing field as "not active".
-const plusActiveOn = (org?: AccessOrganization | null) =>
-  plusIsActive(org?.wallet as PlusFields | null | undefined);
+// The Plus period end as a Date, from a Date or a serialized date. Missing or
+// not a date: null.
+const periodEndOf = (value?: Date | string | null) => {
+  if (!value) {
+    return null;
+  }
+  const date = dayjs(value);
+  return date.isValid() ? date.toDate() : null;
+};
+
+// `plusIsActive` reads a missing field as "not active", and so does a period
+// end that is not a date. Never throws.
+const plusActiveOn = (org?: AccessOrganization | null) => {
+  const wallet = org?.wallet;
+  if (!wallet) {
+    return false;
+  }
+  return plusIsActive({
+    plusSubscriptionId: wallet.plusSubscriptionId ?? null,
+    plusStatus: wallet.plusStatus ?? null,
+    plusPeriodEnd: periodEndOf(wallet.plusPeriodEnd),
+    frozenAt: wallet.frozenAt ?? null,
+  });
+};
 
 export const isActiveSubscription = (
   subscription?: AccessSubscription | null

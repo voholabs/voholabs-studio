@@ -161,6 +161,21 @@ describe('Plus on the wallet', () => {
     expect(canUseApp({ subscription, wallet: null })).toBe(false);
   });
 
+  it('reads a serialized period end, and one that is not a date as no Plus', () => {
+    const subscription = row({ subscriptionTier: 'BASE', cancelAt: past() });
+    const at = (plusPeriodEnd: any) => ({ subscription, wallet: plus({ plusPeriodEnd }) });
+    expect(canUseApp(at(future().toISOString()))).toBe(true);
+    expect(planStateOf(at(future().toISOString()))).toBe('plus');
+    expect(canUseApp(at(past().toISOString()))).toBe(false);
+    // A Date from a structured clone (another realm) is still a Date.
+    expect(canUseApp(at(structuredClone(future())))).toBe(true);
+    for (const value of ['not a date', '', null, undefined, 12345, {}]) {
+      expect(() => canUseApp(at(value))).not.toThrow();
+      expect(canUseApp(at(value))).toBe(false);
+      expect(planStateOf(at(value))).toBe('none');
+    }
+  });
+
   it('opens the app without a row when billing is on', () => {
     process.env.STRIPE_SECRET_KEY = 'sk_test';
     expect(canUseApp({ wallet: plus() })).toBe(true);

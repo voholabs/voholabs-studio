@@ -70,7 +70,8 @@ export const BASE_WINDOW_PROVIDER = 'studio-stripe-window';
 export const BASE_PROVIDERS = [BASE_PROVIDER, BASE_WINDOW_PROVIDER];
 
 // The trial caps live with the pricing table, which the frontend also loads.
-export { trialMaxChannels, trialPostsPerMonth } from './pricing';
+import { trialMaxChannels, trialPostsPerMonth } from './pricing';
+export { trialMaxChannels, trialPostsPerMonth };
 
 export interface AccessSubscription {
   deletedAt?: Date | string | null;
@@ -313,6 +314,19 @@ export const planEndedPostMessage = () =>
 
 // The plan page a blocked workspace is sent to.
 export const paywallPath = '/trial-ended';
+
+// The Plan block in Settings, where a running trial is shown.
+export const planSettingsPath = '/settings?tab=plan';
+
+// A trial cap reached (connected channels or posts a month): what the limit
+// is and that it lifts with the plan. The app, the public API and the agent
+// tools give these same words.
+export const trialCapMessage = (section: 'channel' | 'posts_per_month') =>
+  `The trial allows ${
+    section === 'channel'
+      ? `${trialMaxChannels()} channels`
+      : `${trialPostsPerMonth()} posts a month`
+  } and this workspace has reached it. The limit lifts when the trial ends and the plan starts.`;
 
 // The answer of the public API and the MCP to a workspace without a plan.
 export const paywallMessage = () =>

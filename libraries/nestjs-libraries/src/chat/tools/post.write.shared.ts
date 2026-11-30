@@ -6,7 +6,7 @@ import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/me
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { storeUrlAsMedia } from '@gitroom/nestjs-libraries/chat/tools/media.upload.helper';
 import { sanitizePostContent } from '@gitroom/helpers/utils/sanitize.post.content';
-import { trialPostsPerMonth } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
+import { trialCapMessage } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 
 const validUrlExtension = new ValidUrlExtension();
 
@@ -200,6 +200,6 @@ export const trialPostCapRefusal = (err: any) => {
   const body =
     typeof err?.getResponse === 'function' ? err.getResponse() : err?.response;
   return status === 402 && body?.section === 'posts_per_month'
-    ? `The trial allows ${trialPostsPerMonth()} posts a month and this workspace has reached it. The limit lifts when the trial ends and the plan starts.`
+    ? trialCapMessage('posts_per_month')
     : undefined;
 };

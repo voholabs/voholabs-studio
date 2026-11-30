@@ -1249,6 +1249,7 @@
   "base_plan_switch_workspace": "別のワークスペースに切り替える",
   "base_plan_switch_failed": "ワークスペースを切り替えられませんでした。もう一度お試しください。",
   "base_plan_logout": "ログアウト",
+  "delete_account": "アカウントを削除",
   "base_plan_load_failed": "プランを読み込めませんでした。ページを再読み込みしてもう一度お試しください。",
   "base_plan_admin_only": "このワークスペースのプランを変更できるのは管理者のみです。管理者にお問い合わせください。",
   "base_plan_checkout_failed": "決済ページを開けませんでした。もう一度お試しください。",

@@ -1249,6 +1249,7 @@
   "base_plan_switch_workspace": "الانتقال إلى مساحة عمل أخرى",
   "base_plan_switch_failed": "تعذر تبديل مساحة العمل. حاول مرة أخرى.",
   "base_plan_logout": "تسجيل الخروج",
+  "delete_account": "حذف الحساب",
   "base_plan_load_failed": "تعذر تحميل خطتك. أعد تحميل الصفحة للمحاولة مرة أخرى.",
   "base_plan_admin_only": "يمكن لمسؤول مساحة العمل هذه فقط تغيير خطتها. اطلب ذلك من مسؤول.",
   "base_plan_checkout_failed": "تعذر فتح صفحة الدفع. حاول مرة أخرى.",

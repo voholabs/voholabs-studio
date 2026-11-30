@@ -1249,6 +1249,7 @@
   "base_plan_switch_workspace": "Mudar para outro espaço de trabalho",
   "base_plan_switch_failed": "Não foi possível mudar de espaço de trabalho. Tente de novo.",
   "base_plan_logout": "Sair",
+  "delete_account": "Excluir conta",
   "base_plan_load_failed": "Não foi possível carregar seu plano. Recarregue a página para tentar de novo.",
   "base_plan_admin_only": "Só um administrador deste espaço de trabalho pode mudar o plano. Peça a um administrador.",
   "base_plan_checkout_failed": "Não foi possível abrir o pagamento. Tente de novo.",

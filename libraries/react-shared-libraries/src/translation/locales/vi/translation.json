@@ -1249,6 +1249,7 @@
   "base_plan_switch_workspace": "Chuyển sang không gian làm việc khác",
   "base_plan_switch_failed": "Không thể chuyển không gian làm việc. Hãy thử lại.",
   "base_plan_logout": "Đăng xuất",
+  "delete_account": "Xóa tài khoản",
   "base_plan_load_failed": "Không thể tải gói của bạn. Hãy tải lại trang để thử lại.",
   "base_plan_admin_only": "Chỉ quản trị viên của không gian làm việc này mới có thể thay đổi gói. Hãy hỏi quản trị viên.",
   "base_plan_checkout_failed": "Không thể mở trang thanh toán. Hãy thử lại.",

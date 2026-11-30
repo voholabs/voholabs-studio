@@ -21,6 +21,15 @@ jest.mock('@gitroom/frontend/components/new-layout/logo', () => ({
   Logo: () => <div>Logo</div>,
 }));
 jest.mock('posthog-js', () => ({ __esModule: true, default: { reset: jest.fn() } }));
+// The account deletion of Settings, reused as it is.
+const deleteAccount = jest.fn();
+jest.mock('@gitroom/frontend/components/settings/delete-account.component', () => ({
+  __esModule: true,
+  default: (props: any) => {
+    deleteAccount(props);
+    return <button type="button">Delete Account</button>;
+  },
+}));
 
 let params = new URLSearchParams();
 const replace = jest.fn();
@@ -357,5 +366,18 @@ describe('Paywall page', () => {
     expect(screen.getByRole('button', { name: 'Team' })).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Mine' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Log out' })).not.toBeNull();
+  });
+
+  it('offers the account deletion of Settings beside Log out', () => {
+    for (const state of [NEW_SIGNUP, { ...NEW_SIGNUP, trialEligible: false }]) {
+      plan = state;
+      workspaces = [];
+      deleteAccount.mockClear();
+      const { unmount } = render(<BasePlanPage />);
+      expect(screen.getByRole('button', { name: 'Log out' })).not.toBeNull();
+      expect(screen.getByRole('button', { name: 'Delete Account' })).not.toBeNull();
+      expect(deleteAccount).toHaveBeenCalledWith({ isLink: true });
+      unmount();
+    }
   });
 });

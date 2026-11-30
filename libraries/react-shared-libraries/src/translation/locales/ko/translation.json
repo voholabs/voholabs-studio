@@ -1249,6 +1249,7 @@
   "base_plan_switch_workspace": "다른 워크스페이스로 전환",
   "base_plan_switch_failed": "워크스페이스를 전환할 수 없습니다. 다시 시도해 주세요.",
   "base_plan_logout": "로그아웃",
+  "delete_account": "계정 삭제",
   "base_plan_load_failed": "요금제를 불러올 수 없습니다. 페이지를 새로고침해 다시 시도해 주세요.",
   "base_plan_admin_only": "이 워크스페이스의 관리자만 요금제를 변경할 수 있습니다. 관리자에게 요청하세요.",
   "base_plan_checkout_failed": "결제 페이지를 열 수 없습니다. 다시 시도해 주세요.",

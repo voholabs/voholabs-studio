@@ -346,6 +346,7 @@ export const paywallOpenPaths = [
   '/user/join-org',
   '/user/terms',
   '/user/delete-account',
+  '/user/delete-account-info',
   '/wallet',
   '/wallet/plus',
   '/wallet/plus/cancel',

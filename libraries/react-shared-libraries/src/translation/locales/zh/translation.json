@@ -1249,6 +1249,7 @@
   "base_plan_switch_workspace": "切换到其他工作区",
   "base_plan_switch_failed": "无法切换工作区。请重试。",
   "base_plan_logout": "退出登录",
+  "delete_account": "删除账户",
   "base_plan_load_failed": "无法加载您的套餐。请刷新页面重试。",
   "base_plan_admin_only": "只有此工作区的管理员可以更改套餐。请联系管理员。",
   "base_plan_checkout_failed": "无法打开结账页面。请重试。",

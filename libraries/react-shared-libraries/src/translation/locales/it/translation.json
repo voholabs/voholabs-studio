@@ -1249,6 +1249,7 @@
   "base_plan_switch_workspace": "Passa a un altro workspace",
   "base_plan_switch_failed": "Impossibile cambiare workspace. Riprova.",
   "base_plan_logout": "Esci",
+  "delete_account": "Elimina account",
   "base_plan_load_failed": "Impossibile caricare il tuo piano. Ricarica la pagina per riprovare.",
   "base_plan_admin_only": "Solo un admin di questo workspace può cambiarne il piano. Chiedi a un admin.",
   "base_plan_checkout_failed": "Impossibile aprire il pagamento. Riprova.",

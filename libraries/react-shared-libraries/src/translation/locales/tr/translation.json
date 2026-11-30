@@ -1249,6 +1249,7 @@
   "base_plan_switch_workspace": "Başka bir çalışma alanına geç",
   "base_plan_switch_failed": "Çalışma alanı değiştirilemedi. Tekrar deneyin.",
   "base_plan_logout": "Çıkış yap",
+  "delete_account": "Hesabı sil",
   "base_plan_load_failed": "Planınız yüklenemedi. Tekrar denemek için sayfayı yenileyin.",
   "base_plan_admin_only": "Bu çalışma alanının planını yalnızca bir yönetici değiştirebilir. Bir yöneticiye danışın.",
   "base_plan_checkout_failed": "Ödeme sayfası açılamadı. Tekrar deneyin.",

@@ -378,6 +378,7 @@ describe('AuthMiddleware paywall', () => {
         '/user/logout',
         '/user/terms',
         '/user/delete-account',
+        '/user/delete-account-info',
         '/base-plan',
         '/base-plan/checkout',
         '/base-plan/checkout/cs_test_1',

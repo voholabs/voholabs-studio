@@ -1665,6 +1665,7 @@
   "base_plan_switch_workspace": "Switch to another workspace",
   "base_plan_switch_failed": "The workspace could not be switched. Try again.",
   "base_plan_logout": "Log out",
+  "delete_account": "Delete Account",
   "base_plan_load_failed": "Your plan could not be loaded. Reload the page to try again.",
   "base_plan_admin_only": "Only an admin of this workspace can change its plan. Ask an admin.",
   "base_plan_checkout_failed": "Checkout could not open. Try again.",

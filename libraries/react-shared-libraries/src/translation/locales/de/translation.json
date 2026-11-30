@@ -1249,6 +1249,7 @@
   "base_plan_switch_workspace": "Zu einem anderen Workspace wechseln",
   "base_plan_switch_failed": "Der Workspace konnte nicht gewechselt werden. Versuche es erneut.",
   "base_plan_logout": "Abmelden",
+  "delete_account": "Konto löschen",
   "base_plan_load_failed": "Dein Tarif konnte nicht geladen werden. Lade die Seite neu, um es erneut zu versuchen.",
   "base_plan_admin_only": "Nur ein Admin dieses Workspace kann den Tarif ändern. Frag einen Admin.",
   "base_plan_checkout_failed": "Der Checkout konnte nicht geöffnet werden. Versuche es erneut.",

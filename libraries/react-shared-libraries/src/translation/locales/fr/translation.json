@@ -1249,6 +1249,7 @@
   "base_plan_switch_workspace": "Passer à un autre espace de travail",
   "base_plan_switch_failed": "Impossible de changer d'espace de travail. Réessayez.",
   "base_plan_logout": "Se déconnecter",
+  "delete_account": "Supprimer le compte",
   "base_plan_load_failed": "Impossible de charger votre offre. Rechargez la page pour réessayer.",
   "base_plan_admin_only": "Seul un administrateur de cet espace de travail peut changer son offre. Demandez à un administrateur.",
   "base_plan_checkout_failed": "Impossible d'ouvrir le paiement. Réessayez.",

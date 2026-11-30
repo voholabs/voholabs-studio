@@ -1249,6 +1249,7 @@
   "base_plan_switch_workspace": "מעבר לסביבת עבודה אחרת",
   "base_plan_switch_failed": "לא ניתן היה להחליף את סביבת העבודה. נסו שוב.",
   "base_plan_logout": "התנתקות",
+  "delete_account": "מחיקת החשבון",
   "base_plan_load_failed": "לא ניתן היה לטעון את התוכנית שלך. רעננו את הדף כדי לנסות שוב.",
   "base_plan_admin_only": "רק מנהל של סביבת העבודה הזו יכול לשנות את התוכנית שלה. פנו למנהל.",
   "base_plan_checkout_failed": "לא ניתן היה לפתוח את התשלום. נסו שוב.",

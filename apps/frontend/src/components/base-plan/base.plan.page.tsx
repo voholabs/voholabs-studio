@@ -8,6 +8,7 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { setCookie } from '@gitroom/frontend/components/layout/layout.context';
 import { Logo } from '@gitroom/frontend/components/new-layout/logo';
+import DeleteAccountComponent from '@gitroom/frontend/components/settings/delete-account.component';
 import { useWalletFormat } from '@gitroom/frontend/components/wallet/wallet.hooks';
 import {
   BTN_PRIMARY,
@@ -472,13 +473,17 @@ const PaywallExits: FC = () => {
           )}
         </div>
       )}
-      <button
-        type="button"
-        onClick={logout}
-        className="self-start text-[14px] text-textItemBlur underline hover:text-newTextColor"
-      >
-        {t('base_plan_logout', 'Log out')}
-      </button>
+      <div className="flex flex-wrap items-center gap-x-[24px] gap-y-[8px]">
+        <button
+          type="button"
+          onClick={logout}
+          className="text-[14px] text-textItemBlur underline hover:text-newTextColor"
+        >
+          {t('base_plan_logout', 'Log out')}
+        </button>
+        {/* The account deletion of Settings, as the billing FAQ shows it. */}
+        <DeleteAccountComponent isLink={true} />
+      </div>
     </div>
   );
 };

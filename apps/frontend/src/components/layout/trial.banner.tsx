@@ -12,7 +12,8 @@ const PILL =
   'flex items-center text-[12px] font-[500] px-[10px] py-[4px] rounded-[6px] bg-warmSoft text-warm whitespace-nowrap hover:brightness-110';
 
 // The header notice for the Studio plan: days left in the trial, or the date
-// an existing workspace's free period ends. Nothing for any other plan
+// an existing workspace's free period ends (offering to subscribe, unless its
+// subscription is already set up). Nothing for any other plan
 // (included, Plus, paid, or a state this build does not know). Without
 // `plan` (an older backend) it counts down `trialEndsAt` as before.
 export const TrialBanner: FC = () => {
@@ -32,7 +33,11 @@ export const TrialBanner: FC = () => {
       <Link
         href={PLAN_SETTINGS_URL}
         className={PILL}
-        title={t('base_plan_banner_subscribe', 'Subscribe')}
+        title={
+          user?.plan?.windowSubscribed
+            ? t('base_plan_banner_window_card', 'Your card is saved')
+            : t('base_plan_banner_subscribe', 'Subscribe')
+        }
       >
         {t('base_plan_banner_window', 'Free until {{date}}', {
           date: f.dayMonthYear(new Date(endsAt)),

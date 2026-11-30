@@ -8,8 +8,9 @@ export const PLAN_SETTINGS_URL = '/settings?tab=plan';
 
 // included: a plan that already covers Studio. plus: Plus covers the app.
 // trial: the Stripe trial is running. paid: the base plan is paid. window: an
-// existing workspace's free period. none: no active plan. Only trial and
-// window show a notice.
+// existing workspace's free period (with `windowSubscribed`, its card is on
+// file and the first payment is taken when it ends). none: no active plan.
+// Only trial and window show a notice.
 export type BasePlanStateName =
   | 'included'
   | 'plus'
@@ -47,13 +48,24 @@ export interface BasePlanState {
   trialEligible: boolean;
   subscription: BasePlanSubscription | null;
   refused: BasePlanRefusal | null;
+  // A free window whose subscription is set up: the card is on file and the
+  // first payment is taken when the window ends.
+  windowSubscribed?: boolean;
+  // When a Checkout started now takes its first payment, if not at Checkout
+  // (the end of the free window). Null or absent: it is taken at Checkout.
+  firstChargeAt?: string | null;
   // Only on the browser's return from Checkout, when the API words the refusal.
   message?: string;
 }
+
+// The date a free window's subscription takes its first payment.
+export const windowFirstChargeAt = (plan: BasePlanState) =>
+  plan.subscription?.nextChargeAt || plan.endsAt;
 
 // `plan` on GET /user/self.
 export interface UserPlan {
   state: BasePlanStateName | string;
   endsAt: string | null;
   blocked: boolean;
+  windowSubscribed?: boolean;
 }

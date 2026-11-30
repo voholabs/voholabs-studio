@@ -3,11 +3,13 @@ import {
   AccessOrganization,
   AccessSubscription,
   BASE_PROVIDER,
+  BASE_WINDOW_PROVIDER,
   canUseApp,
   hasAccess,
   isActiveSubscription,
   isPaywallOpenPath,
   isTrialSubscription,
+  isWindowSubscription,
   paywallEnabled,
   paywallMessage,
   planEndedPostMessage,
@@ -239,6 +241,46 @@ describe('planStateOf', () => {
     process.env.STRIPE_SECRET_KEY = 'sk_test';
     expect(planStateOf()).toBe('none');
     expect(planStateOf({ wallet: plus() })).toBe('plus');
+  });
+
+  it('reads a window with its subscription set up as a window, uncapped and open', () => {
+    const org = {
+      subscription: row({
+        subscriptionTier: 'BASE',
+        provider: BASE_WINDOW_PROVIDER,
+        identifier: 'sub_1',
+        cancelAt: future(),
+      }),
+    };
+    expect(planStateOf(org)).toBe('window');
+    expect(isWindowSubscription(org)).toBe(true);
+    expect(canUseApp(org)).toBe(true);
+    expect(hasAccess(org)).toBe(false);
+    expect(isTrialSubscription(org.subscription)).toBe(false);
+    expect(trialEndsAt(org)).toBeNull();
+    expect(planOf(org.subscription)).toBe('BASE');
+  });
+
+  it('tells a window with a subscription from a plain one and from the rest', () => {
+    expect(isWindowSubscription({ subscription: row({ subscriptionTier: 'BASE', cancelAt: future() }) })).toBe(
+      false
+    );
+    expect(
+      isWindowSubscription({
+        subscription: row({ subscriptionTier: 'BASE', provider: BASE_PROVIDER, cancelAt: future() }),
+      })
+    ).toBe(false);
+    expect(
+      isWindowSubscription({
+        subscription: row({ subscriptionTier: 'BASE', provider: BASE_WINDOW_PROVIDER, cancelAt: past() }),
+      })
+    ).toBe(false);
+    expect(
+      isWindowSubscription({
+        subscription: row({ subscriptionTier: 'BASE', provider: BASE_WINDOW_PROVIDER, cancelAt: future() }),
+        wallet: plus(),
+      })
+    ).toBe(false);
   });
 });
 

@@ -411,6 +411,35 @@ describe('revokeByIdentifier (provisioning revoke)', () => {
   });
 });
 
+describe('a free window with its subscription set up', () => {
+  // The row a base subscription writes while it waits for the window's end.
+  const windowSubscribed = () =>
+    row('window-subscribed', {
+      subscriptionTier: 'BASE',
+      provider: 'studio-stripe-window',
+      identifier: 'sub_1',
+      cancelAt: dayjs(UNTIL).add(24, 'hour').toDate(),
+    });
+
+  it('is left alone by the backfill, run once or again with the same date', async () => {
+    const { data, service, find } = setup();
+    data.rows.push(windowSubscribed());
+    const was = { ...find('window-subscribed') };
+    await service.grantBaseWindow(UNTIL, true);
+    await service.grantBaseWindow(UNTIL, true);
+    expect(find('window-subscribed')).toEqual(was);
+  });
+
+  it('is left alone by the provisioning revoke', async () => {
+    const { data, service, find } = setup();
+    data.rows.push(windowSubscribed());
+    const was = { ...find('window-subscribed') };
+    const { count } = await service.revokeByIdentifier('window-subscribed', 'apex-stripe');
+    expect(count).toBe(0);
+    expect(find('window-subscribed')).toEqual(was);
+  });
+});
+
 describe('SubscriptionRepository conditions', () => {
   const model = () => ({
     updateMany: jest.fn(async () => ({ count: 0 })),

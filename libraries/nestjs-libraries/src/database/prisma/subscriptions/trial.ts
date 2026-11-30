@@ -26,7 +26,9 @@ import type { Wallet } from '@prisma/client';
  *              its Stripe trial runs. Capped at `trialMaxChannels()` accounts
  *              and `trialPostsPerMonth()` posts.
  * - `BASE`  -> the base plan: paid through Stripe (`provider` is
- *              `BASE_PROVIDER`), or a time limited window without a card.
+ *              `BASE_PROVIDER`), or a time limited window: free, without a
+ *              card or with the card of the plan that starts when it ends
+ *              (`BASE_WINDOW_PROVIDER`).
  *
  * Two questions are asked of a workspace, and kept apart:
  *
@@ -58,6 +60,14 @@ export const SCHEDULER_TIERS = ['TRIAL', 'BASE'];
 // The provider of a row that a base plan Stripe subscription drives. Set on the
 // first sync, so it also marks a workspace that has had its trial.
 export const BASE_PROVIDER = 'studio-stripe';
+
+// The provider of a free window row that a base plan Stripe subscription
+// holds a card for: the subscription's first payment is taken when the window
+// ends. The row stays a window (BASE, no caps, open until the window's end).
+export const BASE_WINDOW_PROVIDER = 'studio-stripe-window';
+
+// Every provider of a row a base plan Stripe subscription drives.
+export const BASE_PROVIDERS = [BASE_PROVIDER, BASE_WINDOW_PROVIDER];
 
 // The trial caps live with the pricing table, which the frontend also loads.
 export { trialMaxChannels, trialPostsPerMonth } from './pricing';
@@ -211,7 +221,8 @@ export type PlanState =
 // - plus     -> Plus is active on the wallet
 // - trial    -> a Stripe trial of the base plan
 // - paid     -> the base plan, paid through Stripe
-// - window   -> the base plan for a set time, without a card
+// - window   -> the base plan for a set time, free (with a card on file for
+//               the plan that follows when `isWindowSubscription`)
 // - none     -> nothing active: the paywall
 export const planStateOf = (org?: AccessOrganization | null): PlanState => {
   const subscription = org?.subscription;
@@ -234,6 +245,12 @@ export const planStateOf = (org?: AccessOrganization | null): PlanState => {
   }
   return subscription?.provider === BASE_PROVIDER ? 'paid' : 'window';
 };
+
+// A free window whose base plan subscription is already set up: the card is
+// on file and the first payment is taken when the window ends.
+export const isWindowSubscription = (org?: AccessOrganization | null) =>
+  planStateOf(org) === 'window' &&
+  org?.subscription?.provider === BASE_WINDOW_PROVIDER;
 
 // The plan whose limits apply. An active row names its own tier; without one
 // it is the free plan, or everything on an install with no billing and no row.

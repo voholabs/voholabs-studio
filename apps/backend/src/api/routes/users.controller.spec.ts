@@ -88,7 +88,7 @@ describe('GET /user/self plan', () => {
 
   it('never reports blocked with the paywall off', async () => {
     const answer = await self({ subscriptionTier: 'ULTIMATE', cancelAt: past });
-    expect(answer.plan).toEqual({ state: 'none', endsAt: null, blocked: false });
+    expect(answer.plan).toEqual({ state: 'none', endsAt: null, blocked: false, windowSubscribed: false });
     expect(answer.tier).toBe('FREE');
     expect(answer.totalChannels).toBe(10000);
   });
@@ -96,12 +96,12 @@ describe('GET /user/self plan', () => {
   it('reports blocked for a workspace without a plan once the paywall is on', async () => {
     process.env.PAYWALL_ENFORCED = 'true';
     const answer = await self({ subscriptionTier: 'TRIAL', cancelAt: past, totalChannels: 10 });
-    expect(answer.plan).toEqual({ state: 'none', endsAt: null, blocked: true });
+    expect(answer.plan).toEqual({ state: 'none', endsAt: null, blocked: true, windowSubscribed: false });
   });
 
   it('reports the legacy plan as before', async () => {
     const answer = await self({ subscriptionTier: 'ULTIMATE', cancelAt: null, totalChannels: 1000000 });
-    expect(answer.plan).toEqual({ state: 'included', endsAt: null, blocked: false });
+    expect(answer.plan).toEqual({ state: 'included', endsAt: null, blocked: false, windowSubscribed: false });
     expect(answer.tier).toBe('ULTIMATE');
     expect(answer.payAsYouGo).toBe(false);
   });
@@ -124,6 +124,7 @@ describe('GET /user/self plan', () => {
       state: 'trial',
       endsAt: new Date(future.getTime() - day).toISOString(),
       blocked: false,
+      windowSubscribed: false,
     });
   });
 
@@ -138,7 +139,7 @@ describe('GET /user/self plan', () => {
       },
       plus
     );
-    expect(answer.plan).toEqual({ state: 'plus', endsAt: null, blocked: false });
+    expect(answer.plan).toEqual({ state: 'plus', endsAt: null, blocked: false, windowSubscribed: false });
     expect(answer.totalChannels).toBe(10000);
   });
 
@@ -166,13 +167,36 @@ describe('GET /user/self plan', () => {
       state: 'window',
       endsAt: future.toISOString(),
       blocked: false,
+      windowSubscribed: false,
+    });
+  });
+
+  it('reports a window with its subscription set up, ending at the window itself', async () => {
+    const answer = await self(
+      {
+        subscriptionTier: 'BASE',
+        provider: 'studio-stripe-window',
+        identifier: 'sub_1',
+        cancelAt: future,
+        totalChannels: 1000000,
+      },
+      null,
+      { base_slack_hours: '24' }
+    );
+    expect(answer.tier).toBe('FREE');
+    expect(answer.totalChannels).toBe(10000);
+    expect(answer.plan).toEqual({
+      state: 'window',
+      endsAt: new Date(future.getTime() - day).toISOString(),
+      blocked: false,
+      windowSubscribed: true,
     });
   });
 
   it('reports Plus, without an end and without leaking the wallet', async () => {
     process.env.PAYWALL_ENFORCED = 'true';
     const answer = await self({ subscriptionTier: 'ULTIMATE', cancelAt: past }, plus);
-    expect(answer.plan).toEqual({ state: 'plus', endsAt: null, blocked: false });
+    expect(answer.plan).toEqual({ state: 'plus', endsAt: null, blocked: false, windowSubscribed: false });
     expect(answer.wallet).toBeUndefined();
     expect(JSON.stringify(answer)).not.toContain('sub_plus');
   });

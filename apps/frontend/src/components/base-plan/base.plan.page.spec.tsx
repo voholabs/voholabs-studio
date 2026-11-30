@@ -301,6 +301,38 @@ describe('Paywall page', () => {
     expect(screen.getByRole('button', { name: 'Open Studio' })).not.toBeNull();
   });
 
+  it('confirms a window subscription with its first payment date', async () => {
+    params = new URLSearchParams('base=success&session_id=cs_3');
+    plan = undefined;
+    confirm.mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: {
+        ...NEW_SIGNUP,
+        state: 'window',
+        blocked: false,
+        trialEligible: false,
+        endsAt: '2027-01-01T00:00:00.000Z',
+        windowSubscribed: true,
+        subscription: {
+          status: 'trialing',
+          interval: 'month',
+          nextChargeAt: '2027-01-01T00:00:00.000Z',
+          cancelsAt: null,
+          paymentFailed: false,
+        },
+      },
+    });
+    await act(async () => {
+      render(<BasePlanPage />);
+    });
+    expect(screen.getByText('Your card is saved')).not.toBeNull();
+    expect(
+      screen.getByText(/The first payment is taken on Jan 1, 2027\. Until then the workspace stays free\./)
+    ).not.toBeNull();
+    expect(screen.queryByText('You are subscribed')).toBeNull();
+  });
+
   it('says nothing was charged after a cancelled Checkout', () => {
     params = new URLSearchParams('base=cancelled');
     plan = NEW_SIGNUP;

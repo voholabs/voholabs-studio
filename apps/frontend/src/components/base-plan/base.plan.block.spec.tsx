@@ -162,6 +162,86 @@ describe('Plan block', () => {
     expect(container.textContent).toMatch(/£9/);
   });
 
+  it('offers a window a card now and the first payment at the window end', () => {
+    plan = {
+      ...base,
+      state: 'window',
+      endsAt: '2027-01-01T00:00:00.000Z',
+      windowSubscribed: false,
+      firstChargeAt: '2027-01-01T00:00:00.000Z',
+    };
+    const { container } = render(<BasePlanBlock />);
+    expect(container.textContent).toMatch(/free until Jan 1, 2027/);
+    expect(container.textContent).not.toMatch(/no trial for existing workspaces/);
+    expect(container.textContent).toMatch(
+      /Add a card now\. No charge until Jan 1, 2027\. After that it is £9 a month until you cancel\./
+    );
+    expect(container.textContent).not.toMatch(/You pay .* today/);
+    expect(screen.getByRole('button', { name: 'Subscribe' })).not.toBeNull();
+  });
+
+  it('shows the pay-today terms in the last days of a window', () => {
+    plan = {
+      ...base,
+      state: 'window',
+      endsAt: '2027-01-01T00:00:00.000Z',
+      windowSubscribed: false,
+      firstChargeAt: null,
+    };
+    const { container } = render(<BasePlanBlock />);
+    expect(container.textContent).toMatch(/You pay £9 today/);
+    expect(container.textContent).not.toMatch(/No charge until/);
+  });
+
+  it('shows a window with its card saved, the first payment date and cancel', async () => {
+    plan = {
+      ...base,
+      state: 'window',
+      endsAt: '2027-01-01T00:00:00.000Z',
+      windowSubscribed: true,
+      firstChargeAt: null,
+      subscription: { ...SUB, nextChargeAt: '2027-01-01T00:00:00.000Z' },
+    };
+    const { container } = render(<BasePlanBlock />);
+    expect(container.textContent).toMatch(
+      /Your card is saved\. The first payment is taken on Jan 1, 2027\./
+    );
+    expect(screen.queryByRole('button', { name: 'Subscribe' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Update card' })).not.toBeNull();
+    deleteDialog.mockResolvedValue(true);
+    cancel.mockResolvedValue({ ok: true, status: 200, body: {} });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel plan' }));
+    });
+    expect(deleteDialog.mock.calls[0][0]).toMatch(
+      /Nothing is charged\. The workspace stays free until Jan 1, 2027/
+    );
+    expect(cancel).toHaveBeenCalled();
+  });
+
+  it('offers to keep a cancelled window subscription', async () => {
+    plan = {
+      ...base,
+      state: 'window',
+      endsAt: '2027-01-01T00:00:00.000Z',
+      windowSubscribed: true,
+      subscription: {
+        ...SUB,
+        nextChargeAt: null,
+        cancelsAt: '2027-01-01T00:00:00.000Z',
+      },
+    };
+    resume.mockResolvedValue({ ok: true, status: 200, body: {} });
+    const { container } = render(<BasePlanBlock />);
+    expect(container.textContent).toMatch(
+      /Your subscription is cancelled\. Nothing is charged, and the workspace stays free until Jan 1, 2027\./
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Keep my plan' }));
+    });
+    expect(resume).toHaveBeenCalled();
+  });
+
   it('says Plus includes the app', () => {
     plan = { ...base, state: 'plus' };
     const { container } = render(<BasePlanBlock />);
@@ -200,6 +280,27 @@ describe('Header notice', () => {
     };
     render(<TrialBanner />);
     expect(screen.getByRole('link').textContent).toBe('Free until Jan 1, 2027');
+  });
+
+  it('no longer offers to subscribe once the window subscription is set up', () => {
+    user = {
+      plan: { state: 'window', blocked: false, endsAt: '2027-01-01T00:00:00.000Z' },
+    };
+    const { unmount } = render(<TrialBanner />);
+    expect(screen.getByRole('link').getAttribute('title')).toBe('Subscribe');
+    unmount();
+    user = {
+      plan: {
+        state: 'window',
+        blocked: false,
+        endsAt: '2027-01-01T00:00:00.000Z',
+        windowSubscribed: true,
+      },
+    };
+    render(<TrialBanner />);
+    const link = screen.getByRole('link');
+    expect(link.textContent).toBe('Free until Jan 1, 2027');
+    expect(link.getAttribute('title')).toBe('Your card is saved');
   });
 
   it('shows nothing for included, Plus, paid, none or unknown', () => {

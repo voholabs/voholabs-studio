@@ -341,24 +341,38 @@ describe('createCheckout', () => {
     expect(params.wallet_options).toBeUndefined();
   });
 
-  it('gives no trial to an existing workspace (a window row)', async () => {
-    const { service, stripe, stripeState } = build({
-      row: {
-        subscriptionTier: 'BASE',
-        totalChannels: 1000000,
-        provider: 'stripe',
-        identifier: 'abcde',
-        cancelAt: new Date(Date.now() + 30 * DAY),
-        deletedAt: null,
-        period: 'MONTHLY',
-      },
-    });
+  it('gives no trial to an existing workspace (a window row): the first payment waits for the window end', async () => {
+    const until = new Date(Date.now() + 30 * DAY);
+    const { service, stripe, stripeState } = build({ row: windowRow(until) });
     stripeState.list = [];
     await checkout(service);
     const params = (stripe.checkout.sessions.create as jest.Mock).mock.calls[0][0];
     expect(params.subscription_data.trial_period_days).toBeUndefined();
-    expect(params.subscription_data.trial_settings).toBeUndefined();
-    expect(params.subscription_data.metadata.trial).toBe('0');
+    expect(params.subscription_data.trial_end).toBe(sec(until.getTime()));
+    expect(params.subscription_data.trial_settings).toEqual({
+      end_behavior: { missing_payment_method: 'cancel' },
+    });
+    expect(params.subscription_data.metadata).toMatchObject({ trial: '0', window: '1' });
+    expect(params.metadata).toMatchObject({ trial: '0', window: '1' });
+    expect(params.payment_method_collection).toBe('always');
+    // Closed within the hour, so Stripe never sees a trial end under 48 hours.
+    expect(params.expires_at).toBeGreaterThan(sec(Date.now()));
+    expect(params.expires_at).toBeLessThanOrEqual(sec(Date.now() + HOUR));
+  });
+
+  it('charges a window at once when it ends within 48 hours (plus the hour Checkout stays open)', async () => {
+    for (const hours of [1, 47, 48.5]) {
+      const { service, stripe, stripeState } = build({
+        row: windowRow(new Date(Date.now() + hours * HOUR)),
+      });
+      stripeState.list = [];
+      await checkout(service);
+      const params = (stripe.checkout.sessions.create as jest.Mock).mock.calls[0][0];
+      expect(params.subscription_data.trial_end).toBeUndefined();
+      expect(params.subscription_data.trial_period_days).toBeUndefined();
+      expect(params.subscription_data.metadata.window).toBeUndefined();
+      expect(params.expires_at).toBeUndefined();
+    }
   });
 
   it('gives no second trial once a base subscription existed', async () => {
@@ -450,6 +464,240 @@ describe('createCheckout', () => {
     await checkout(service);
     const params = (stripe.checkout.sessions.create as jest.Mock).mock.calls[0][0];
     expect(params.subscription_data.trial_period_days).toBeUndefined();
+  });
+});
+
+const windowRow = (cancelAt: Date) => ({
+  subscriptionTier: 'BASE',
+  totalChannels: 1000000,
+  provider: 'stripe',
+  identifier: 'abcde',
+  cancelAt,
+  deletedAt: null,
+  period: 'MONTHLY',
+});
+
+describe('free window subscription', () => {
+  // An existing workspace, free until the window's end, that subscribed early:
+  // Stripe holds the subscription in a trial that ends with the window.
+  const UNTIL = () => new Date(Math.floor((Date.now() + 30 * DAY) / 1000) * 1000);
+  const setup = (over: any = {}) => {
+    const until = UNTIL();
+    const built = build({ baseCustomerId: 'cus_b1', row: windowRow(until), ...over });
+    built.stripeState.sub = subscription({
+      trial_end: sec(until.getTime()),
+      metadata: { ...BASE_META, trial: '0', window: '1' },
+    });
+    return { ...built, until };
+  };
+  const paid = (end = sec(Date.now() + 30 * DAY)) =>
+    subscription({
+      status: 'active',
+      trial_end: null,
+      metadata: { ...BASE_META, trial: '0', window: '1' },
+      items: {
+        data: [
+          {
+            current_period_start: sec(Date.now()),
+            current_period_end: end,
+            price: { recurring: { interval: 'month' } },
+          },
+        ],
+      },
+    });
+
+  it('keeps the window while trialing: BASE, no caps, open to the window end', async () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    const { service, org, until, cards } = setup();
+    expect(await service.syncSubscription('sub_1')).toEqual({});
+    expect(org.subscription).toMatchObject({
+      subscriptionTier: 'BASE',
+      totalChannels: 1000000,
+      provider: 'studio-stripe-window',
+      identifier: 'sub_1',
+      cancelAt: new Date(until.getTime() + 24 * HOUR),
+    });
+    expect(cards.get('fp_a')).toBe('org-1');
+    const state = await service.plan('org-1');
+    expect(state).toMatchObject({
+      state: 'window',
+      blocked: false,
+      windowSubscribed: true,
+      endsAt: until.toISOString(),
+      trialEligible: false,
+      firstChargeAt: null,
+      subscription: {
+        status: 'trialing',
+        nextChargeAt: until.toISOString(),
+        cancelsAt: null,
+      },
+    });
+  });
+
+  it('refuses a second Checkout while the window subscription is on', async () => {
+    const { service, stripe } = setup();
+    await service.syncSubscription('sub_1');
+    await expect(
+      service.createCheckout({
+        organizationId: 'org-1',
+        interval: 'month',
+        returnUrl: 'https://studio.test/trial-ended',
+      })
+    ).rejects.toBeInstanceOf(BasePlanExistsError);
+    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+  });
+
+  it('the first charge at the window end turns it into the paid plan', async () => {
+    const { service, stripeState, org } = setup();
+    await service.syncSubscription('sub_1');
+    const end = sec(Date.now() + 30 * DAY);
+    stripeState.sub = paid(end);
+    await service.syncSubscription('sub_1');
+    expect(org.subscription).toMatchObject({
+      subscriptionTier: 'BASE',
+      totalChannels: 1000000,
+      provider: 'studio-stripe',
+      identifier: 'sub_1',
+      cancelAt: new Date(end * 1000 + 24 * HOUR),
+    });
+    expect((await service.plan('org-1')).state).toBe('paid');
+  });
+
+  it('cancelled before the window end: nothing charged, the plain window comes back with its date', async () => {
+    const { service, stripe, stripeState, org, until } = setup();
+    await service.syncSubscription('sub_1');
+    await service.setCancelled('org-1', true);
+    expect(stripe.subscriptions.update).toHaveBeenCalledWith('sub_1', {
+      cancel_at_period_end: true,
+    });
+    let state = await service.plan('org-1');
+    expect(state).toMatchObject({
+      state: 'window',
+      windowSubscribed: true,
+      subscription: { nextChargeAt: null, cancelsAt: until.toISOString() },
+    });
+    // Resuming takes it back.
+    await service.setCancelled('org-1', false);
+    state = await service.plan('org-1');
+    expect(state.subscription).toMatchObject({
+      nextChargeAt: until.toISOString(),
+      cancelsAt: null,
+    });
+    // Cancelled again, and the window ends: Stripe cancels it without a charge.
+    await service.setCancelled('org-1', true);
+    stripeState.sub = {
+      ...stripeState.sub,
+      status: 'canceled',
+      ended_at: stripeState.sub.trial_end,
+    };
+    await service.syncSubscription('sub_1');
+    expect(org.subscription).toMatchObject({
+      subscriptionTier: 'BASE',
+      totalChannels: 1000000,
+      provider: 'stripe',
+      cancelAt: until,
+    });
+    expect(stripe.refunds.create).not.toHaveBeenCalled();
+  });
+
+  it('cancelled at once before the window end keeps the window to its date, and can subscribe again', async () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    const { service, stripe, stripeState, org, until } = setup();
+    await service.syncSubscription('sub_1');
+    stripeState.sub = {
+      ...stripeState.sub,
+      status: 'canceled',
+      ended_at: sec(Date.now()),
+    };
+    await service.syncSubscription('sub_1');
+    expect(org.subscription).toMatchObject({ provider: 'stripe', cancelAt: until });
+    const state = await service.plan('org-1');
+    expect(state).toMatchObject({
+      state: 'window',
+      blocked: false,
+      windowSubscribed: false,
+      endsAt: until.toISOString(),
+      firstChargeAt: until.toISOString(),
+    });
+    await service.createCheckout({
+      organizationId: 'org-1',
+      interval: 'month',
+      returnUrl: 'https://studio.test/trial-ended',
+    });
+    const params = (stripe.checkout.sessions.create as jest.Mock).mock.calls[0][0];
+    expect(params.subscription_data.trial_end).toBe(sec(until.getTime()));
+  });
+
+  it('a declined card at the window end blocks at once', async () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    const { service, stripeState, org } = setup();
+    await service.syncSubscription('sub_1');
+    stripeState.sub = { ...paid(), status: 'past_due' };
+    await service.syncSubscription('sub_1');
+    expect(org.subscription.cancelAt.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(org.subscription.provider).toBe('studio-stripe');
+    expect(await service.plan('org-1')).toMatchObject({
+      state: 'none',
+      blocked: true,
+      windowSubscribed: false,
+      subscription: { paymentFailed: true },
+    });
+  });
+
+  it('a refused card cancels the subscription and leaves the window as it was', async () => {
+    const { service, stripe, org, repo } = setup({ cards: { fp_a: 'org-2' } });
+    const before = structuredClone(org.subscription);
+    expect(await service.syncSubscription('sub_1')).toEqual({ refused: 'card_in_use' });
+    expect(stripe.subscriptions.cancel).toHaveBeenCalled();
+    expect(stripe.refunds.create).not.toHaveBeenCalled();
+    expect(repo.writeSubscription).not.toHaveBeenCalled();
+    expect(org.subscription).toEqual(before);
+    // The cancellation's own event changes nothing either.
+    await service.syncSubscription('sub_1');
+    expect(org.subscription).toEqual(before);
+    expect(await service.plan('org-1')).toMatchObject({
+      state: 'window',
+      refused: 'card_in_use',
+      windowSubscribed: false,
+    });
+  });
+
+  it('shows the pay-today terms inside the last 48 hours of a window', async () => {
+    const until = new Date(Date.now() + 40 * HOUR);
+    const { service } = build({ row: windowRow(until) });
+    expect(await service.plan('org-1')).toMatchObject({
+      state: 'window',
+      windowSubscribed: false,
+      firstChargeAt: null,
+      endsAt: until.toISOString(),
+    });
+  });
+
+  it('never applies to Plus or an included plan, and never to a new workspace', async () => {
+    const plus = build({
+      row: windowRow(UNTIL()),
+      wallet: {
+        plusSubscriptionId: 'sub_plus',
+        plusStatus: 'active',
+        plusPeriodEnd: new Date(Date.now() + 10 * DAY),
+        frozenAt: null,
+      },
+    });
+    expect((await plus.service.plan('org-1')).firstChargeAt).toBeNull();
+    const included = build({ row: { ...windowRow(UNTIL()), cancelAt: null } });
+    expect((await included.service.plan('org-1')).firstChargeAt).toBeNull();
+    const signup = build();
+    signup.stripeState.list = [];
+    expect((await signup.service.plan('org-1')).firstChargeAt).toBeNull();
+    await signup.service.createCheckout({
+      organizationId: 'org-1',
+      interval: 'month',
+      returnUrl: 'https://studio.test/trial-ended',
+    });
+    const params = (signup.stripe.checkout.sessions.create as jest.Mock).mock.calls[0][0];
+    expect(params.subscription_data.trial_period_days).toBe(7);
+    expect(params.subscription_data.trial_end).toBeUndefined();
+    expect(params.subscription_data.metadata.window).toBeUndefined();
   });
 });
 
@@ -938,6 +1186,8 @@ describe('plan', () => {
         paymentFailed: false,
       },
       refused: null,
+      windowSubscribed: false,
+      firstChargeAt: null,
     });
   });
 

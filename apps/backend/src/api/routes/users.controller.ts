@@ -46,6 +46,7 @@ import {
   canUseApp,
   hasAccess,
   isActiveSubscription,
+  isWindowSubscription,
   paywallEnabled,
   planStateOf,
   SCHEDULER_TIERS,
@@ -212,15 +213,18 @@ export class UsersController {
 
   // Where the workspace stands with the plan, for the paywall and the header
   // notice. `endsAt` is the end of a trial (the row is kept open for
-  // `BASE.slackHours` past it) or of a free window; `blocked` is what the
+  // `BASE.slackHours` past it) or of a free window (the same, once its
+  // subscription is set up); `windowSubscribed` says the window's card is on
+  // file and the first payment is taken at its end; `blocked` is what the
   // access gate answers.
   // The slack is read the way BasePlanService reads it: a whole number of
   // hours, anything else is none.
   private async planStatus(org: AccessOrganization) {
     const state = planStateOf(org);
+    const windowSubscribed = isWindowSubscription(org);
     const cancelAt = org.subscription?.cancelAt;
     const slack = Number(
-      state === 'trial'
+      state === 'trial' || windowSubscribed
         ? (await this._walletService.settings())[BASE.slackHours]
         : 0
     );
@@ -232,6 +236,7 @@ export class UsersController {
           ? dayjs(cancelAt).subtract(slackHours, 'hour').toISOString()
           : null,
       blocked: paywallEnabled() && !canUseApp(org),
+      windowSubscribed,
     };
   }
 

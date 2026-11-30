@@ -30,6 +30,7 @@ import {
 import {
   BasePlanRefusal,
   BasePlanState,
+  windowFirstChargeAt,
 } from '@gitroom/frontend/components/base-plan/base.plan.types';
 
 // How the browser's return from Checkout went: `failed` when the return
@@ -277,10 +278,18 @@ const PaywallBody: FC<{
             title={
               plan?.state === 'trial'
                 ? t('base_plan_started_trial_title', 'Your trial has started')
+                : plan?.windowSubscribed
+                ? t('base_plan_started_window_title', 'Your card is saved')
                 : t('base_plan_started_paid_title', 'You are subscribed')
             }
             body={
-              plan?.state === 'trial' && plan.endsAt
+              plan?.windowSubscribed && windowFirstChargeAt(plan)
+                ? t(
+                    'base_plan_started_window_body',
+                    'The first payment is taken on {{date}}. Until then the workspace stays free.',
+                    { date: date(windowFirstChargeAt(plan)) }
+                  )
+                : plan?.state === 'trial' && plan.endsAt
                 ? t(
                     'base_plan_started_trial_body',
                     'Nothing is charged before {{date}}. You can cancel any time before then in Settings.',

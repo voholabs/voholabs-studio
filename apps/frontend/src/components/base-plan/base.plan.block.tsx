@@ -22,7 +22,10 @@ import {
   BASE_PILL,
   checkoutError,
 } from '@gitroom/frontend/components/base-plan/base.plan.offer';
-import { BasePlanState } from '@gitroom/frontend/components/base-plan/base.plan.types';
+import {
+  BasePlanState,
+  windowFirstChargeAt,
+} from '@gitroom/frontend/components/base-plan/base.plan.types';
 
 // The states that have a Plan block in Settings. `included`, and any state
 // this build does not know, show none.
@@ -34,8 +37,10 @@ const PlanActions: FC<{ plan: BasePlanState }> = ({ plan }) => {
   const actions = useBasePlanActions();
   const [busy, setBusy] = useState<'' | 'cancel' | 'resume' | 'card'>('');
   const [error, setError] = useState('');
+  const f = useWalletFormat(plan.offer?.currency);
   const sub = plan.subscription;
   const ending = !!sub?.cancelsAt;
+  const windowEndsAt = windowFirstChargeAt(plan);
 
   const run = useCallback(
     async (kind: 'cancel' | 'resume') => {
@@ -46,6 +51,12 @@ const PlanActions: FC<{ plan: BasePlanState }> = ({ plan }) => {
             ? t(
                 'base_plan_cancel_trial_message',
                 'The trial keeps running until its last day, then the workspace stops. Nothing is charged.'
+              )
+            : plan.windowSubscribed && windowEndsAt
+            ? t(
+                'base_plan_cancel_window_message',
+                'Nothing is charged. The workspace stays free until {{date}}, then it needs a subscription.',
+                { date: f.dayMonthYear(new Date(windowEndsAt)) }
               )
             : t(
                 'base_plan_cancel_paid_message',
@@ -74,7 +85,7 @@ const PlanActions: FC<{ plan: BasePlanState }> = ({ plan }) => {
       // The header notice and the Settings tabs read the plan from the user.
       await mutate('/user/self');
     },
-    [actions, mutate, plan.state, t]
+    [actions, f, mutate, plan.state, plan.windowSubscribed, t, windowEndsAt]
   );
 
   const updateCard = useCallback(async () => {
@@ -141,6 +152,23 @@ const subscriptionLine = (
       'base_plan_block_payment_failed',
       'Your last payment failed. Update your card and the payment is tried again.'
     );
+  }
+  if (plan.windowSubscribed) {
+    if (sub?.cancelsAt) {
+      return t(
+        'base_plan_block_window_cancelled',
+        'Your subscription is cancelled. Nothing is charged, and the workspace stays free until {{date}}.',
+        { date: date(sub.cancelsAt) }
+      );
+    }
+    const firstCharge = windowFirstChargeAt(plan);
+    return firstCharge
+      ? t(
+          'base_plan_block_window_card',
+          'Your card is saved. The first payment is taken on {{date}}.',
+          { date: date(firstCharge) }
+        )
+      : '';
   }
   if (sub?.cancelsAt) {
     return plan.state === 'trial'
@@ -224,7 +252,16 @@ export const BasePlanBlock: FC = () => {
         </div>
       )}
 
-      {plan.state === 'window' && (
+      {plan.state === 'window' && plan.windowSubscribed && (
+        <>
+          <div className="text-[14px] leading-[1.55]">
+            {subscriptionLine(t, plan, date)}
+          </div>
+          <PlanActions plan={plan} />
+        </>
+      )}
+
+      {plan.state === 'window' && !plan.windowSubscribed && (
         <>
           <div className="text-[14px] leading-[1.55]">
             {plan.endsAt
@@ -237,12 +274,19 @@ export const BasePlanBlock: FC = () => {
                   'base_plan_block_window_no_date',
                   'This workspace is free for now. Later it needs a subscription to keep working.'
                 )}{' '}
-            {t(
-              'base_plan_block_window_no_trial',
-              'There is no trial for existing workspaces, so the first payment is taken when you subscribe.'
-            )}
+            {!plan.firstChargeAt &&
+              t(
+                'base_plan_block_window_no_trial',
+                'There is no trial for existing workspaces, so the first payment is taken when you subscribe.'
+              )}
           </div>
-          {plan.offer && <BasePlanOfferPicker offer={plan.offer} trial={false} />}
+          {plan.offer && (
+            <BasePlanOfferPicker
+              offer={plan.offer}
+              trial={false}
+              firstChargeAt={plan.firstChargeAt}
+            />
+          )}
         </>
       )}
 

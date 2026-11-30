@@ -41,11 +41,13 @@ export const checkoutError = (
     : t('base_plan_checkout_failed', 'Checkout could not open. Try again.'));
 
 // Monthly or yearly, then Stripe Checkout. With `trial` the button starts the
-// free days; without it the first payment is taken at Checkout.
+// free days; with `firstChargeAt` (a free window) the card is added now and
+// the first payment is taken on that date; otherwise it is taken at Checkout.
 export const BasePlanOfferPicker: FC<{
   offer: BasePlanOffer;
   trial: boolean;
-}> = ({ offer, trial }) => {
+  firstChargeAt?: string | null;
+}> = ({ offer, trial, firstChargeAt }) => {
   const t = useT();
   const f = useWalletFormat(offer.currency);
   const actions = useBasePlanActions();
@@ -158,6 +160,21 @@ export const BasePlanOfferPicker: FC<{
                 'Add a card to start. Nothing is charged for {{days}} days. Cancel before then and you pay nothing. After that it is {{price}} {{per}} until you cancel.',
                 {
                   days: offer.trialDays,
+                  price: f.moneyShort(
+                    interval === 'year' ? offer.yearly : offer.monthly
+                  ),
+                  per:
+                    interval === 'year'
+                      ? t('base_plan_per_year', 'a year')
+                      : t('base_plan_per_month', 'a month'),
+                }
+              )
+            : firstChargeAt
+            ? t(
+                'base_plan_window_terms',
+                'Add a card now. No charge until {{date}}. After that it is {{price}} {{per}} until you cancel.',
+                {
+                  date: f.dayMonthYear(new Date(firstChargeAt)),
                   price: f.moneyShort(
                     interval === 'year' ? offer.yearly : offer.monthly
                   ),

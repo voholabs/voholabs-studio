@@ -13,9 +13,12 @@ import { walletAlert } from '@gitroom/nestjs-libraries/database/prisma/wallet/wa
 import {
   AccessOrganization,
   BASE_PROVIDER,
+  BASE_PROVIDERS,
+  BASE_WINDOW_PROVIDER,
   SCHEDULER_TIERS,
   canUseApp,
   isActiveSubscription,
+  isWindowSubscription,
   paywallEnabled,
   paywallPath,
   planStateOf,
@@ -43,6 +46,15 @@ const KIND = 'base';
 const HOUR_MS = 3_600_000;
 // Channels on a row that has no channel cap.
 const UNCAPPED_CHANNELS = 1000000;
+// The provider of a row no base subscription drives (the column's default).
+const PLAIN_PROVIDER = 'stripe';
+
+// A free window's Checkout sets the subscription's trial end to the window's
+// end, so the first payment is taken then. Stripe takes a trial end only at
+// least 48 hours ahead; the Checkout page stays open for an hour, so a window
+// that ends sooner than both is charged at Checkout instead.
+const TRIAL_END_LEAD_MS = 48 * HOUR_MS;
+const WINDOW_CHECKOUT_OPEN_MS = HOUR_MS;
 
 // Stripe statuses of a subscription in good standing (the row is open).
 const GOOD_STATUSES = ['trialing', 'active'];
@@ -85,6 +97,13 @@ export interface BasePlanState {
   trialEligible: boolean;
   subscription: BasePlanSubscriptionState | null;
   refused: BasePlanRefusal | null;
+  // A free window whose subscription is set up: the card is on file and the
+  // first payment is taken when the window ends.
+  windowSubscribed: boolean;
+  // When a Checkout started now takes its first payment, if not at Checkout:
+  // the end of the free window. Null when it is taken at Checkout (or after
+  // a trial).
+  firstChargeAt: string | null;
 }
 
 export interface BasePlanSyncResult {
@@ -162,9 +181,23 @@ const accessOf = (org: PlanOrganization): AccessOrganization => ({
 
 // The id of the base subscription the workspace's row is driven by, if any.
 const recordedId = (org?: PlanOrganization | null) =>
-  org?.subscription?.provider === BASE_PROVIDER && org.subscription.identifier
+  BASE_PROVIDERS.includes(org?.subscription?.provider || '') &&
+  org?.subscription?.identifier
     ? org.subscription.identifier
     : null;
+
+// The end of a free window without a subscription, when it is far enough
+// ahead for a Checkout started now to wait for it: the first payment is
+// taken then. Null otherwise (the first payment is taken at Checkout).
+const windowChargeAt = (org: PlanOrganization) => {
+  const end = org.subscription?.cancelAt;
+  return planStateOf(accessOf(org)) === 'window' &&
+    !recordedId(org) &&
+    end &&
+    end.getTime() - Date.now() >= TRIAL_END_LEAD_MS + WINDOW_CHECKOUT_OPEN_MS
+    ? end
+    : null;
+};
 
 interface CardVerdict {
   id: string;
@@ -307,7 +340,7 @@ export class BasePlanService {
     return (
       trialDays > 0 &&
       org.subscription?.subscriptionTier === 'TRIAL' &&
-      org.subscription.provider !== BASE_PROVIDER &&
+      !BASE_PROVIDERS.includes(org.subscription.provider || '') &&
       !subscriptions.some((s) => !refusedBy(s))
     );
   }
@@ -352,6 +385,7 @@ export class BasePlanService {
     }
     const access = accessOf(org);
     const state = planStateOf(access);
+    const windowSubscribed = isWindowSubscription(access);
     const row = org.subscription;
     const slack = terms ? terms.slackHours * HOUR_MS : 0;
     const latest = subscriptions[0];
@@ -359,11 +393,12 @@ export class BasePlanService {
       latest && !['trial', 'paid'].includes(state) && latest.id !== recordedId(org)
         ? refusedBy(latest) || null
         : null;
+    const chargeAt = terms ? windowChargeAt(org) : null;
     return {
       state,
       blocked: paywallEnabled() && !canUseApp(access),
       endsAt:
-        state === 'trial'
+        state === 'trial' || windowSubscribed
           ? iso(live?.trial_end) ||
             (row?.cancelAt
               ? new Date(row.cancelAt.getTime() - slack).toISOString()
@@ -377,6 +412,8 @@ export class BasePlanService {
         : false,
       subscription: live ? this.subscriptionState(live) : null,
       refused,
+      windowSubscribed,
+      firstChargeAt: chargeAt ? chargeAt.toISOString() : null,
     };
   }
 
@@ -410,7 +447,10 @@ export class BasePlanService {
   // Stripe Checkout in subscription mode, priced from the settings (no
   // prices kept in Stripe), cards only. A workspace that may have the trial
   // gets it, with the card taken now and the subscription cancelled at the
-  // trial's end if no card is left.
+  // trial's end if no card is left. A free window far enough from its end
+  // gets the card taken now and the first payment when the window ends (the
+  // subscription's trial end, marked `window` in the metadata); it is not the
+  // new workspace trial and has no caps.
   async createCheckout(params: {
     organizationId: string;
     email?: string;
@@ -431,12 +471,18 @@ export class BasePlanService {
       throw new BasePlanUnavailableError(plusIncludedMessage());
     }
     await this.assertNoOpenSubscription(org);
-    const customer = await this.customerFor(org, params.email, params.name);
+    // assertNoOpenSubscription records the subscription on record again,
+    // which can put the plain window back, so the row is read again.
+    const current = recordedId(org)
+      ? await this.organization(params.organizationId)
+      : org;
+    const customer = await this.customerFor(current, params.email, params.name);
     const trial = this.trialEligible(
-      org,
+      current,
       await this.subscriptionsOf(customer),
       terms.trialDays
     );
+    const chargeAt = trial ? null : windowChargeAt(current);
     const price = params.interval === 'year' ? terms.yearly : terms.monthly;
 
     // Read back by the webhooks and the browser's return.
@@ -448,6 +494,7 @@ export class BasePlanService {
       price: String(price),
       currency: terms.currency,
       trial: trial ? '1' : '0',
+      ...(chargeAt ? { window: '1' } : {}),
     };
     const session = await this._billing.stripe.checkout.sessions.create({
       mode: 'subscription',
@@ -482,8 +529,23 @@ export class BasePlanService {
                 end_behavior: { missing_payment_method: 'cancel' },
               },
             }
+          : chargeAt
+          ? {
+              trial_end: Math.floor(chargeAt.getTime() / 1000),
+              trial_settings: {
+                end_behavior: { missing_payment_method: 'cancel' },
+              },
+            }
           : {}),
       },
+      // Closed before the window comes within Stripe's 48 hours.
+      ...(chargeAt
+        ? {
+            expires_at: Math.floor(
+              (Date.now() + WINDOW_CHECKOUT_OPEN_MS) / 1000
+            ),
+          }
+        : {}),
       metadata,
       success_url: `${params.returnUrl}?base=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${params.returnUrl}?base=cancelled`,
@@ -687,12 +749,17 @@ export class BasePlanService {
 
   // The row a subscription drives:
   // - trialing          -> TRIAL, the trial caps, open until the trial's end
+  // - trialing, window  -> BASE, no cap, open until the window's end (the
+  //                        trial's end), BASE_WINDOW_PROVIDER
   // - active            -> BASE, no cap, open until the paid span's end
   // - a failed payment  -> tier as it was, closed now
   // - canceled          -> tier as it was, closed when it ended
-  // (each end plus the slack hours). Nothing is written over an active row of
-  // the legacy plan or one without an end (a whitelist, Apex, an exemption),
-  // nor over another base subscription still on. A subscription not on record
+  // - canceled, window, never charged -> the plain free window again, until
+  //                        its end
+  // (each end plus the slack hours, except the plain window's). Nothing is
+  // written over an active row of the legacy plan or one without an end (a
+  // whitelist, Apex, an exemption), nor over another base subscription still
+  // on. A subscription not on record
   // yet is recorded only in good standing, after the card rule; one on record
   // goes through the card rule while it is open (in good standing or unpaid).
   private async record(
@@ -761,6 +828,10 @@ export class BasePlanService {
       provider: BASE_PROVIDER,
       identifier: subscription.id,
     };
+    const windowPlan = metadata.window === '1';
+    // A trial that is a free window: the workspace keeps the window as it
+    // was, without the trial caps.
+    const capped = subscription.status === 'trialing' && !windowPlan;
     if (subscription.status === 'trialing' || subscription.status === 'active') {
       const end =
         subscription.status === 'trialing'
@@ -774,12 +845,30 @@ export class BasePlanService {
       }
       await this._repository.writeSubscription(org.id, {
         ...base,
-        subscriptionTier: subscription.status === 'trialing' ? 'TRIAL' : 'BASE',
-        totalChannels:
-          subscription.status === 'trialing'
-            ? trialMaxChannels()
-            : UNCAPPED_CHANNELS,
+        ...(subscription.status === 'trialing' && windowPlan
+          ? { provider: BASE_WINDOW_PROVIDER }
+          : {}),
+        subscriptionTier: capped ? 'TRIAL' : 'BASE',
+        totalChannels: capped ? trialMaxChannels() : UNCAPPED_CHANNELS,
         cancelAt: new Date(end * 1000 + slack),
+      });
+      return {};
+    }
+    // A window subscription that ended by the window's end was never
+    // charged: the plain free window is put back with its date.
+    if (
+      windowPlan &&
+      subscription.status === 'canceled' &&
+      subscription.trial_end &&
+      subscription.ended_at &&
+      subscription.ended_at <= subscription.trial_end
+    ) {
+      await this._repository.writeSubscription(org.id, {
+        ...base,
+        provider: PLAIN_PROVIDER,
+        subscriptionTier: 'BASE',
+        totalChannels: UNCAPPED_CHANNELS,
+        cancelAt: new Date(subscription.trial_end * 1000),
       });
       return {};
     }

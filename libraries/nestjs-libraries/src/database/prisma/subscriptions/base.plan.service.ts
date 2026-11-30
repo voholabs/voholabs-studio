@@ -676,8 +676,22 @@ export class BasePlanService {
   }
 
   // Gives up every card the workspace has claimed, so it can pay for another
-  // workspace. Returns how many were released.
-  async releaseCards(organizationId: string) {
+  // workspace. Returns how many were released, or 'subscriptionOpen' (and
+  // releases nothing) while a base subscription of the workspace has not
+  // ended at Stripe: its card is claimed again on the next sync, and another
+  // workspace taking it meanwhile would get this workspace's card refused.
+  async releaseCards(
+    organizationId: string
+  ): Promise<{ released: number } | 'subscriptionOpen'> {
+    if (walletPaymentsEnabled()) {
+      const org = await this._repository.organization(organizationId);
+      const open = (await this.subscriptionsOf(org?.baseCustomerId)).some(
+        (subscription) => OPEN_STATUSES.includes(subscription.status)
+      );
+      if (open) {
+        return 'subscriptionOpen';
+      }
+    }
     return { released: await this._repository.releaseCards(organizationId) };
   }
 

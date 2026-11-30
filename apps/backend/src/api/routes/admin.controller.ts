@@ -163,17 +163,22 @@ export class AdminController {
   }
 
   // Frees the cards that paid for this workspace's base plan, so they can pay
-  // for another workspace. Card data is never read or returned.
+  // for another workspace, once its base subscription has ended. Card data is
+  // never read or returned.
   @Post('/base-plan/release-cards')
   async basePlanReleaseCards(
     @GetUserFromRequest() user: User,
     @Body() body: BasePlanOrganizationDto
   ) {
     this.assertSuperAdmin(user);
-    return {
-      orgId: body.org,
-      ...(await this._basePlanService.releaseCards(body.org)),
-    };
+    const result = await this._basePlanService.releaseCards(body.org);
+    if (result === 'subscriptionOpen') {
+      throw new HttpException(
+        'This organization has a base plan subscription that has not ended. Its cards stay claimed while it is open. Nothing was changed',
+        409
+      );
+    }
+    return { orgId: body.org, ...result };
   }
 
   private async resolveOrganization(org?: string, email?: string) {

@@ -131,6 +131,18 @@ describe('POST /admin/base-plan/release-cards', () => {
     expect(basePlan.releaseCards).toHaveBeenCalledWith('o1');
   });
 
+  it('answers 409 and changes nothing while a base subscription is open', async () => {
+    const { controller, basePlan } = admin();
+    basePlan.releaseCards.mockResolvedValueOnce('subscriptionOpen' as any);
+    const refused = await controller
+      .basePlanReleaseCards(SUPER, { org: 'o1' })
+      .catch((e) => e);
+    expect(status(refused)).toBe(409);
+    expect((refused as HttpException).message).toBe(
+      'This organization has a base plan subscription that has not ended. Its cards stay claimed while it is open. Nothing was changed'
+    );
+  });
+
   it('is for super admins only', async () => {
     const { controller, basePlan } = admin();
     await expect(

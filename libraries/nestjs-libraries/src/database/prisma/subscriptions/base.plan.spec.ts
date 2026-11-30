@@ -1442,6 +1442,29 @@ describe('billingPortal and releaseCards', () => {
     expect(await service.releaseCards('org-1')).toEqual({ released: 2 });
     expect([...cards.keys()]).toEqual(['fp_c']);
   });
+
+  it('releases nothing while a base subscription has not ended', async () => {
+    for (const status of ['trialing', 'active', 'past_due', 'unpaid', 'incomplete']) {
+      const { service, stripeState, cards, repo } = build({
+        baseCustomerId: 'cus_b1',
+        cards: { fp_a: 'org-1' },
+      });
+      stripeState.sub = subscription({ status });
+      expect(await service.releaseCards('org-1')).toBe('subscriptionOpen');
+      expect(repo.releaseCards).not.toHaveBeenCalled();
+      expect(cards.get('fp_a')).toBe('org-1');
+    }
+  });
+
+  it('releases the cards once the base subscription has ended', async () => {
+    const { service, stripeState, cards } = build({
+      baseCustomerId: 'cus_b1',
+      cards: { fp_a: 'org-1' },
+    });
+    stripeState.sub = subscription({ status: 'canceled', ended_at: sec(Date.now()) });
+    expect(await service.releaseCards('org-1')).toEqual({ released: 1 });
+    expect(cards.size).toBe(0);
+  });
 });
 
 describe('BasePlanRepository', () => {

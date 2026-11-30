@@ -128,21 +128,37 @@ const fakeRepository = (data: ReturnType<typeof fixture>) => ({
       return { count };
     }
   ),
-  setExempt: jest.fn(async (organizationId: string, keep: string[]) => {
-    let count = 0;
-    for (const r of data.rows) {
-      if (
-        r.organizationId === organizationId &&
-        (r.identifier === null || !keep.includes(r.identifier))
-      ) {
-        r.subscriptionTier = 'BASE';
-        r.cancelAt = null;
-        r.deletedAt = null;
-        count++;
-      }
-    }
-    return { count };
+  getSubscriptionShape: jest.fn(async (organizationId: string) => {
+    const r = data.rows.find((x) => x.organizationId === organizationId);
+    return r
+      ? {
+          subscriptionTier: r.subscriptionTier,
+          cancelAt: r.cancelAt,
+          deletedAt: r.deletedAt,
+          identifier: r.identifier,
+        }
+      : null;
   }),
+  setExempt: jest.fn(
+    async (organizationId: string, keep: string[], tiers: string[], now: Date) => {
+      let count = 0;
+      for (const r of data.rows) {
+        if (
+          r.organizationId === organizationId &&
+          (r.identifier === null || !keep.includes(r.identifier)) &&
+          (tiers.includes(r.subscriptionTier) ||
+            !!r.deletedAt ||
+            (!!r.cancelAt && r.cancelAt.getTime() <= now.getTime()))
+        ) {
+          r.subscriptionTier = 'BASE';
+          r.cancelAt = null;
+          r.deletedAt = null;
+          count++;
+        }
+      }
+      return { count };
+    }
+  ),
   revokeByIdentifier: jest.fn(async (organizationId: string, identifier: string) => {
     let count = 0;
     for (const r of data.rows) {
@@ -269,22 +285,67 @@ describe('exemptOrganization', () => {
   it('makes an expired row a BASE row with no end, keeping the rest', async () => {
     const { service, find } = setup();
     const was = { ...find('expired-1') };
-    await expect(service.exemptOrganization('expired-1')).resolves.toBe(true);
+    await expect(service.exemptOrganization('expired-1')).resolves.toBe('exempt');
     expect(find('expired-1')).toEqual({ ...was, subscriptionTier: 'BASE', cancelAt: null });
     expect(canUseApp({ subscription: find('expired-1') })).toBe(true);
   });
 
-  it('is false, and creates nothing, for a workspace without a row', async () => {
+  it.each([
+    ['an expired legacy row', 'expired-2'],
+    ['an expired STANDARD row', 'expired-standard'],
+    ['an expired row without an identifier', 'expired-no-identifier'],
+    ['a soft-deleted row', 'soft-deleted'],
+    ['a TRIAL row before Checkout', 'trial-before-checkout'],
+    ['a running trial', 'trial-running'],
+    ['a paid BASE row', 'base-paid'],
+    ['a BASE row whose payment failed', 'base-payment-failed'],
+    ['a row already exempt', 'livepeer-exempt'],
+  ])('exempts %s', async (_name, id) => {
+    const { service, find } = setup();
+    const was = { ...find(id) };
+    await expect(service.exemptOrganization(id)).resolves.toBe('exempt');
+    expect(find(id)).toEqual({
+      ...was,
+      subscriptionTier: 'BASE',
+      cancelAt: null,
+      deletedAt: null,
+    });
+    expect(canUseApp({ subscription: find(id) })).toBe(true);
+  });
+
+  it.each([
+    ['a forever ULTIMATE whitelist', 'livepeer-forever'],
+    ['another forever ULTIMATE whitelist', 'livepeer-foundation-forever'],
+    ['an ULTIMATE row with a future end', 'future-row'],
+  ])('refuses %s and leaves it as it is', async (_name, id) => {
+    const { service, find } = setup();
+    const was = { ...find(id) };
+    await expect(service.exemptOrganization(id)).resolves.toBe('activePlan');
+    expect(find(id)).toEqual(was);
+  });
+
+  it('refuses an active row of any legacy tier', async () => {
+    const { data, service, find } = setup();
+    data.rows.push(row('standard-active', { subscriptionTier: 'STANDARD', cancelAt: future() }));
+    const was = { ...find('standard-active') };
+    await expect(service.exemptOrganization('standard-active')).resolves.toBe('activePlan');
+    expect(find('standard-active')).toEqual(was);
+  });
+
+  it('answers noRow, and creates nothing, for a workspace without a row', async () => {
     const { data, service } = setup();
-    await expect(service.exemptOrganization('catalyst-systems-no-row')).resolves.toBe(false);
+    await expect(service.exemptOrganization('catalyst-systems-no-row')).resolves.toBe('noRow');
     expect(data.rows).toHaveLength(20);
   });
 
-  it('never changes a paid grant', async () => {
+  it.each([
+    ['an active paid grant', 'catalyst-apex-active'],
+    ['an expired paid grant', 'apex-expired'],
+  ])('never changes %s', async (_name, id) => {
     const { service, find } = setup();
-    const was = { ...find('catalyst-apex-active') };
-    await expect(service.exemptOrganization('catalyst-apex-active')).resolves.toBe(false);
-    expect(find('catalyst-apex-active')).toEqual(was);
+    const was = { ...find(id) };
+    await expect(service.exemptOrganization(id)).resolves.toBe('paidGrant');
+    expect(find(id)).toEqual(was);
   });
 
   it('is left alone by the backfill afterwards', async () => {
@@ -354,13 +415,23 @@ describe('SubscriptionRepository conditions', () => {
     });
   });
 
-  it('setExempt only updates an existing row', async () => {
+  it('setExempt only updates an existing row that is not active, or is TRIAL or BASE', async () => {
     const { repository, subscription } = build();
-    await repository.setExempt('org', PAID_IDENTIFIERS);
+    const now = new Date();
+    await repository.setExempt('org', PAID_IDENTIFIERS, SCHEDULER_TIERS, now);
     expect(subscription.updateMany).toHaveBeenCalledWith({
       where: {
         organizationId: 'org',
-        OR: [{ identifier: null }, { identifier: { notIn: ['apex-stripe'] } }],
+        AND: [
+          { OR: [{ identifier: null }, { identifier: { notIn: ['apex-stripe'] } }] },
+          {
+            OR: [
+              { subscriptionTier: { in: ['TRIAL', 'BASE'] } },
+              { deletedAt: { not: null } },
+              { cancelAt: { lte: now } },
+            ],
+          },
+        ],
       },
       data: { subscriptionTier: 'BASE', cancelAt: null, deletedAt: null },
     });

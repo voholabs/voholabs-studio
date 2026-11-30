@@ -134,8 +134,9 @@ export class AdminController {
   }
 
   // The base plan without an end date for one workspace (tier BASE,
-  // `cancelAt` null, the rest of the row kept). Never creates a row and never
-  // changes a paid grant ('apex-stripe').
+  // `cancelAt` null, the rest of the row kept). Never creates a row, never
+  // changes a paid grant ('apex-stripe'), and never changes an active row of
+  // another tier (a whitelist or the legacy plan).
   @Post('/base-plan/exempt')
   async basePlanExempt(
     @GetUserFromRequest() user: User,
@@ -144,10 +145,17 @@ export class AdminController {
     this.assertSuperAdmin(user);
     await this.assertOrganization(body.org);
 
-    if (!(await this._subscriptionService.exemptOrganization(body.org))) {
+    const result = await this._subscriptionService.exemptOrganization(body.org);
+    if (result === 'noRow' || result === 'paidGrant') {
       throw new HttpException(
         'This organization has no subscription row, or its row is a paid grant',
         404
+      );
+    }
+    if (result === 'activePlan') {
+      throw new HttpException(
+        'This organization already has an active plan of another tier (a whitelist or the legacy plan). Nothing was changed',
+        409
       );
     }
 

@@ -15,7 +15,7 @@ import { ProvisionController } from '@gitroom/backend/api/routes/provision.contr
 const SUPER = { id: 'u1', isSuperAdmin: true } as any;
 const USER = { id: 'u2', isSuperAdmin: false } as any;
 
-const admin = (exempted = true) => {
+const admin = (exempted = 'exempt') => {
   const subscriptions = {
     grantBaseWindow: jest.fn(async (until: Date, apply: boolean) => ({
       apply,
@@ -90,10 +90,19 @@ describe('POST /admin/base-plan/exempt', () => {
     expect(subscriptions.exemptOrganization).toHaveBeenCalledWith('o1');
   });
 
-  it('answers 404 for a workspace without a row', async () => {
-    const { controller } = admin(false);
+  it('answers 404 for a workspace without a row or with a paid grant', async () => {
+    for (const result of ['noRow', 'paidGrant']) {
+      const { controller } = admin(result);
+      const err = await controller.basePlanExempt(SUPER, { org: 'o1' }).catch((e) => e);
+      expect(status(err)).toBe(404);
+    }
+  });
+
+  it('answers 409 for a workspace with an active plan of another tier', async () => {
+    const { controller } = admin('activePlan');
     const err = await controller.basePlanExempt(SUPER, { org: 'o1' }).catch((e) => e);
-    expect(status(err)).toBe(404);
+    expect(status(err)).toBe(409);
+    expect((err as HttpException).message).toMatch(/already has an active plan/);
   });
 
   it('answers 404 for an unknown workspace without writing', async () => {

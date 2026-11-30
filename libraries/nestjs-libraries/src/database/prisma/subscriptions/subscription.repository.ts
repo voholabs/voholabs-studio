@@ -113,6 +113,21 @@ export class SubscriptionRepository {
     });
   }
 
+  // One workspace's row, with only what tells its shape.
+  getSubscriptionShape(organizationId: string) {
+    return this._subscription.model.subscription.findUnique({
+      where: {
+        organizationId,
+      },
+      select: {
+        subscriptionTier: true,
+        cancelAt: true,
+        deletedAt: true,
+        identifier: true,
+      },
+    });
+  }
+
   // Every row, with only what tells its shape, for the base window backfill.
   getSubscriptionShapes() {
     return this._subscription.model.subscription.findMany({
@@ -179,20 +194,50 @@ export class SubscriptionRepository {
   }
 
   // The base plan with no end, everything else on the row kept. Only an
-  // existing row is changed, never created, and never one driven by
-  // `keepIdentifiers`.
-  setExempt(organizationId: string, keepIdentifiers: string[]) {
+  // existing row is changed, never created, never one driven by
+  // `keepIdentifiers`, and only while it is not active (ended or
+  // soft-deleted) or already one of `schedulerTiers`: an active row of
+  // another tier is left as it is.
+  setExempt(
+    organizationId: string,
+    keepIdentifiers: string[],
+    schedulerTiers: string[],
+    now: Date
+  ) {
     return this._subscription.model.subscription.updateMany({
       where: {
         organizationId,
-        OR: [
+        AND: [
           {
-            identifier: null,
+            OR: [
+              {
+                identifier: null,
+              },
+              {
+                identifier: {
+                  notIn: keepIdentifiers,
+                },
+              },
+            ],
           },
           {
-            identifier: {
-              notIn: keepIdentifiers,
-            },
+            OR: [
+              {
+                subscriptionTier: {
+                  in: schedulerTiers as SubscriptionTier[],
+                },
+              },
+              {
+                deletedAt: {
+                  not: null,
+                },
+              },
+              {
+                cancelAt: {
+                  lte: now,
+                },
+              },
+            ],
           },
         ],
       },

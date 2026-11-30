@@ -22,6 +22,10 @@ type BaseWindowShape =
   | 'schedulerTier'
   | 'softDeleted';
 
+// What exempting a workspace did: `exempt` when its row was changed, else
+// why it was left alone.
+export type ExemptResult = 'exempt' | 'noRow' | 'paidGrant' | 'activePlan';
+
 @Injectable()
 export class SubscriptionService {
   constructor(
@@ -425,14 +429,32 @@ export class SubscriptionService {
   }
 
   // The base plan without an end date for a workspace that keeps what it has
-  // today: tier BASE, `cancelAt` null, the rest of the row kept. False when
-  // the workspace has no row (none is created) or its row is a paid grant
-  // (`PAID_IDENTIFIERS`), which the website that sold it keeps in step.
-  async exemptOrganization(orgId: string) {
-    return (
-      (await this._subscriptionRepository.setExempt(orgId, PAID_IDENTIFIERS))
-        .count > 0
+  // today: tier BASE, `cancelAt` null, the rest of the row kept. Only a row
+  // that is not active, or is already TRIAL or BASE, is changed. Otherwise it
+  // answers why nothing was written:
+  // - noRow      -> the workspace has no row (none is created)
+  // - paidGrant  -> its row is a paid grant (`PAID_IDENTIFIERS`), which the
+  //                 website that sold it keeps in step
+  // - activePlan -> its row is an active row of another tier (a whitelist,
+  //                 the legacy plan), which the exemption would take away
+  async exemptOrganization(orgId: string): Promise<ExemptResult> {
+    const { count } = await this._subscriptionRepository.setExempt(
+      orgId,
+      PAID_IDENTIFIERS,
+      SCHEDULER_TIERS,
+      new Date()
     );
+    if (count > 0) {
+      return 'exempt';
+    }
+    const row = await this._subscriptionRepository.getSubscriptionShape(orgId);
+    if (!row) {
+      return 'noRow';
+    }
+    if (row.identifier && PAID_IDENTIFIERS.includes(row.identifier)) {
+      return 'paidGrant';
+    }
+    return 'activePlan';
   }
 
   async createOrUpdateSubscriptionByOrg(

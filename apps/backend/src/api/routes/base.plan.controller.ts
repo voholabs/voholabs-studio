@@ -30,6 +30,11 @@ const assertAdmin = (org: OrgWithRole) => {
   }
 };
 
+// The signed-in user as the plan reads them. The auth middleware puts the user
+// row it read from the database on the request, so the flag is never the
+// client's.
+const viewerOf = (user?: User) => ({ superAdmin: !!user?.isSuperAdmin });
+
 // The base plan: the app itself, paid through Stripe. These routes stay open
 // to a workspace without a plan (paywallOpenPrefixes), so it can pay.
 @ApiTags('Base plan')
@@ -39,8 +44,8 @@ export class BasePlanController {
 
   // The workspace's plan, the offer and the subscription on record.
   @Get('/')
-  plan(@GetOrgFromRequest() org: Organization) {
-    return this._basePlan.plan(org.id);
+  plan(@GetOrgFromRequest() org: Organization, @GetUserFromRequest() user: User) {
+    return this._basePlan.plan(org.id, viewerOf(user));
   }
 
   // Stripe Checkout for the base plan, monthly or yearly, with the trial
@@ -78,6 +83,7 @@ export class BasePlanController {
   @Get('/checkout/:sessionId')
   async checkoutReturn(
     @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
     @Param('sessionId') sessionId: string
   ) {
     if (!walletPaymentsEnabled()) {
@@ -98,7 +104,7 @@ export class BasePlanController {
     if (!result.found) {
       throw new HttpException('Unknown checkout session', 404);
     }
-    const plan = await this._basePlan.plan(org.id);
+    const plan = await this._basePlan.plan(org.id, viewerOf(user));
     const refused = result.refused || plan.refused;
     const message = refusalMessage(refused);
     return { ...plan, refused, ...(message ? { message } : {}) };
@@ -121,17 +127,17 @@ export class BasePlanController {
   // The plan ends at the end of the trial or the paid span; access stays
   // until then.
   @Post('/cancel')
-  cancel(@GetOrgFromRequest() org: OrgWithRole) {
-    return this.setCancelled(org, true);
+  cancel(@GetOrgFromRequest() org: OrgWithRole, @GetUserFromRequest() user: User) {
+    return this.setCancelled(org, user, true);
   }
 
   // Keeps the plan going after a cancel, before it ends.
   @Post('/resume')
-  resume(@GetOrgFromRequest() org: OrgWithRole) {
-    return this.setCancelled(org, false);
+  resume(@GetOrgFromRequest() org: OrgWithRole, @GetUserFromRequest() user: User) {
+    return this.setCancelled(org, user, false);
   }
 
-  private async setCancelled(org: OrgWithRole, cancelled: boolean) {
+  private async setCancelled(org: OrgWithRole, user: User, cancelled: boolean) {
     assertAdmin(org);
     try {
       await this._basePlan.setCancelled(org.id, cancelled);
@@ -141,6 +147,6 @@ export class BasePlanController {
       }
       throw err;
     }
-    return this._basePlan.plan(org.id);
+    return this._basePlan.plan(org.id, viewerOf(user));
   }
 }

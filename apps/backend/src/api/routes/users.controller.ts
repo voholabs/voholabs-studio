@@ -138,7 +138,7 @@ export class UsersController {
     const onScheduler =
       isActiveSubscription(subscription) &&
       SCHEDULER_TIERS.includes(subscription?.subscriptionTier || '');
-    const plan = await this.planStatus(org);
+    const plan = await this.planStatus(org, !!user.isSuperAdmin);
     // Where they signed up and agreed from is ours to keep, not to echo back
     // to the browser; the rest of the user row is what the app reads.
     const {
@@ -216,10 +216,11 @@ export class UsersController {
   // `BASE.slackHours` past it) or of a free window (the same, once its
   // subscription is set up); `windowSubscribed` says the window's card is on
   // file and the first payment is taken at its end; `blocked` is what the
-  // access gate answers.
+  // access gate answers, which lets a super admin through (`superAdmin` is
+  // the flag of the user the auth middleware read from the database).
   // The slack is read the way BasePlanService reads it: a whole number of
   // hours, anything else is none.
-  private async planStatus(org: AccessOrganization) {
+  private async planStatus(org: AccessOrganization, superAdmin: boolean) {
     const state = planStateOf(org);
     const windowSubscribed = isWindowSubscription(org);
     const cancelAt = org.subscription?.cancelAt;
@@ -235,7 +236,7 @@ export class UsersController {
         (state === 'trial' || state === 'window') && cancelAt
           ? dayjs(cancelAt).subtract(slackHours, 'hour').toISOString()
           : null,
-      blocked: paywallEnabled() && !canUseApp(org),
+      blocked: paywallEnabled() && !superAdmin && !canUseApp(org),
       windowSubscribed,
     };
   }

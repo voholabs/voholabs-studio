@@ -356,8 +356,13 @@ export class BasePlanService {
   // Everything the plan page and the settings block show. A subscription on
   // record is read again from Stripe and recorded (that heals a missed
   // webhook), and so is a newer one Stripe has in good standing that never
-  // reached the row.
-  async plan(organizationId: string): Promise<BasePlanState> {
+  // reached the row. `superAdmin` is the signed-in user's flag as read from
+  // the database: the access gate lets a super admin through in their own
+  // workspace, so the plan is not `blocked` for them either.
+  async plan(
+    organizationId: string,
+    viewer: { superAdmin?: boolean } = {}
+  ): Promise<BasePlanState> {
     const terms = await this.terms().catch((err) => {
       this._logger.error(`Base plan settings could not be read: ${errorText(err)}`);
       return null;
@@ -404,7 +409,7 @@ export class BasePlanService {
     const chargeAt = terms ? windowChargeAt(org) : null;
     return {
       state,
-      blocked: paywallEnabled() && !canUseApp(access),
+      blocked: paywallEnabled() && !viewer.superAdmin && !canUseApp(access),
       endsAt:
         state === 'trial' || windowSubscribed
           ? iso(live?.trial_end) ||

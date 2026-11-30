@@ -40,7 +40,8 @@ const plus = {
 const self = async (
   subscription: any,
   wallet: any = null,
-  settings: Record<string, string> = {}
+  settings: Record<string, string> = {},
+  userOver: Record<string, any> = {}
 ) => {
   const walletService = {
     access: jest.fn(async () => ({ open: false, plus: !!wallet })),
@@ -67,6 +68,7 @@ const self = async (
     id: 'user-1',
     email: 'a@b.co',
     termsVersion: 'current',
+    ...userOver,
   };
   return controller.getSelf(user, organization, {
     cookies: {},
@@ -97,6 +99,17 @@ describe('GET /user/self plan', () => {
     process.env.PAYWALL_ENFORCED = 'true';
     const answer = await self({ subscriptionTier: 'TRIAL', cancelAt: past, totalChannels: 10 });
     expect(answer.plan).toEqual({ state: 'none', endsAt: null, blocked: true, windowSubscribed: false });
+  });
+
+  it('never reports blocked to a super admin, whom the access gate lets through', async () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    const row = { subscriptionTier: 'TRIAL', cancelAt: past, totalChannels: 10 };
+    const admin = await self(row, null, {}, { isSuperAdmin: true });
+    expect(admin.plan).toEqual({ state: 'none', endsAt: null, blocked: false, windowSubscribed: false });
+    expect(admin.admin).toBe(true);
+    // Anybody else on the same workspace is still blocked.
+    const member = await self(row, null, {}, { isSuperAdmin: false });
+    expect(member.plan.blocked).toBe(true);
   });
 
   it('reports the legacy plan as before', async () => {

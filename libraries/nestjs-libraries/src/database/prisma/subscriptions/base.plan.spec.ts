@@ -1332,6 +1332,18 @@ describe('plan', () => {
     });
   });
 
+  it('is never blocked for a super admin, whom the access gate lets through', async () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    const { service, stripeState } = build({ baseCustomerId: 'cus_b1' });
+    stripeState.list = [];
+    expect(await service.plan('org-1', { superAdmin: true })).toMatchObject({
+      state: 'none',
+      blocked: false,
+    });
+    expect((await service.plan('org-1', { superAdmin: false })).blocked).toBe(true);
+    expect((await service.plan('org-1')).blocked).toBe(true);
+  });
+
   it('records a subscription the webhook missed when the page is opened', async () => {
     const { service, stripeState, org } = build({ baseCustomerId: 'cus_b1' });
     stripeState.list = [stripeState.sub];

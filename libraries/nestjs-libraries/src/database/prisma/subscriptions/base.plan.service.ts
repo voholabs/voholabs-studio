@@ -199,6 +199,14 @@ const windowChargeAt = (org: PlanOrganization) => {
     : null;
 };
 
+// The fingerprint the card rule counts for a payment method: a card's own,
+// never one held in a wallet (Apple Pay, Google Pay, Link and the rest carry
+// `card.wallet`), whose device token has a fingerprint of its own.
+const cardFingerprint = (method?: Stripe.PaymentMethod | null) =>
+  method?.type === 'card' && !method.card?.wallet
+    ? method.card?.fingerprint || undefined
+    : undefined;
+
 interface CardVerdict {
   id: string;
   fingerprint?: string;
@@ -889,8 +897,9 @@ export class BasePlanService {
   }
 
   // One card, one workspace. The cards paying for the subscription (its own
-  // default and the customer's) must each have a card fingerprint that no
-  // other workspace has claimed; they are then claimed for this one.
+  // default and the customer's) must each be a card outside any wallet, with
+  // a fingerprint that no other workspace has claimed; they are then claimed
+  // for this one.
   // - A new subscription that fails is cancelled, its first payment refunded
   //   and its card detached: the refusal is returned and nothing recorded.
   // - On the subscription on record (a card changed in the billing portal),
@@ -925,8 +934,7 @@ export class BasePlanService {
     const verdicts: CardVerdict[] = [];
     for (const id of ids) {
       const method = await stripe.paymentMethods.retrieve(id);
-      const fingerprint =
-        method.type === 'card' ? method.card?.fingerprint || undefined : undefined;
+      const fingerprint = cardFingerprint(method);
       if (!fingerprint) {
         verdicts.push({ id, verdict: 'no_card' });
         continue;
@@ -1116,8 +1124,7 @@ export class BasePlanService {
       restored = cards.data.find(
         (m) =>
           !paymentMethodIds.includes(m.id) &&
-          !!m.card?.fingerprint &&
-          claimed.has(m.card.fingerprint)
+          claimed.has(cardFingerprint(m) || '')
       )?.id;
       if (restored) {
         await stripe.customers.update(org.baseCustomerId!, {

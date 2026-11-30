@@ -14,6 +14,7 @@ import {
   BasePlanService,
   BasePlanUnavailableError,
   cardInUseMessage,
+  noCardMessage,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/base.plan.service';
 import { BasePlanRepository } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/base.plan.repository';
 
@@ -57,6 +58,12 @@ const card = (id: string, fingerprint: string | null, over: any = {}) => ({
   card: { fingerprint, last4: '4242' },
   ...over,
 });
+
+// A card held in a wallet: its fingerprint is the device token's.
+const walletCard = (id: string, fingerprint: string, type: string) =>
+  card(id, fingerprint, {
+    card: { fingerprint, last4: '4242', wallet: { type, dynamic_last4: '1111', [type]: {} } },
+  });
 
 // A Stripe subscription as retrieve returns it.
 const subscription = (over: Record<string, any> = {}) => {
@@ -662,6 +669,17 @@ describe('free window subscription', () => {
     });
   });
 
+  it('a wallet card cancels the window subscription and leaves the window as it was', async () => {
+    const { service, stripe, stripeState, org, repo } = setup();
+    stripeState.methods.pm_a = walletCard('pm_a', 'fp_w', 'apple_pay');
+    const before = structuredClone(org.subscription);
+    expect(await service.syncSubscription('sub_1')).toEqual({ refused: 'no_card' });
+    expect(stripe.subscriptions.cancel).toHaveBeenCalled();
+    expect(stripe.paymentMethods.detach).toHaveBeenCalledWith('pm_a');
+    expect(repo.writeSubscription).not.toHaveBeenCalled();
+    expect(org.subscription).toEqual(before);
+  });
+
   it('shows the pay-today terms inside the last 48 hours of a window', async () => {
     const until = new Date(Date.now() + 40 * HOUR);
     const { service } = build({ row: windowRow(until) });
@@ -884,6 +902,117 @@ describe('syncSubscription', () => {
       { idempotencyKey: 'base-refuse:sub_1:no_card' }
     );
     expect(repo.writeSubscription).not.toHaveBeenCalled();
+  });
+
+  it('refuses a wallet card at the trial start (Apple Pay, Google Pay, Link): cancelled, detached, nothing recorded', async () => {
+    for (const type of ['apple_pay', 'google_pay', 'link', 'samsung_pay']) {
+      const { service, stripe, stripeState, org, repo, cards } = build({
+        baseCustomerId: 'cus_b1',
+      });
+      stripeState.methods.pm_a = walletCard('pm_a', 'fp_w', type);
+      const before = structuredClone(org.subscription);
+      expect(await service.syncSubscription('sub_1')).toEqual({ refused: 'no_card' });
+      expect(stripe.subscriptions.cancel).toHaveBeenCalledWith(
+        'sub_1',
+        { cancellation_details: { comment: 'no_card' } },
+        { idempotencyKey: 'base-refuse:sub_1:no_card' }
+      );
+      expect(stripe.paymentMethods.detach).toHaveBeenCalledWith('pm_a');
+      expect(stripe.refunds.create).not.toHaveBeenCalled();
+      expect(repo.writeSubscription).not.toHaveBeenCalled();
+      expect(org.subscription).toEqual(before);
+      expect(cards.has('fp_w')).toBe(false);
+      // Not a trial used up: the page shows the refusal and offers it again.
+      stripeState.list = [stripeState.sub];
+      expect(await service.plan('org-1')).toMatchObject({
+        refused: 'no_card',
+        trialEligible: true,
+      });
+    }
+  });
+
+  it('refuses a wallet card on a subscribe without a trial and refunds the first payment', async () => {
+    const { service, stripe, stripeState, repo } = build({
+      baseCustomerId: 'cus_b1',
+      row: { ...signupRow(), subscriptionTier: 'BASE' },
+    });
+    stripeState.methods.pm_a = walletCard('pm_a', 'fp_w', 'google_pay');
+    stripeState.sub = subscription({
+      status: 'active',
+      trial_end: null,
+      latest_invoice: { id: 'in_9', amount_paid: 900 },
+    });
+    expect(await service.confirmCheckout('org-1', 'cs_1')).toEqual({
+      found: true,
+      refused: 'no_card',
+    });
+    expect(stripe.subscriptions.cancel).toHaveBeenCalled();
+    expect(stripe.refunds.create).toHaveBeenCalledWith(
+      expect.objectContaining({ payment_intent: 'pi_1' }),
+      { idempotencyKey: 'base-refund:in_9:pi_1' }
+    );
+    expect(stripe.paymentMethods.detach).toHaveBeenCalledWith('pm_a');
+    expect(repo.writeSubscription).not.toHaveBeenCalled();
+  });
+
+  it('a wallet card set in the portal on an active plan is detached and the claimed card put back', async () => {
+    const { service, stripe, stripeState, org, wallet, cards } = build({
+      baseCustomerId: 'cus_b1',
+    });
+    stripeState.sub = subscription({ status: 'active' });
+    await service.syncSubscription('sub_1');
+    expect(cards.get('fp_a')).toBe('org-1');
+    // Apple Pay added on the portal's card page, the same card underneath.
+    stripeState.methods.pm_b = walletCard('pm_b', 'fp_w', 'apple_pay');
+    stripeState.customerCard = 'pm_b';
+    await expect(
+      service.handleEvent({
+        id: 'evt_cu',
+        type: 'customer.updated',
+        data: {
+          object: { id: 'cus_b1', metadata: { service: 'studio', kind: 'base' } },
+          previous_attributes: { invoice_settings: {} },
+        },
+      } as any)
+    ).resolves.toEqual({ ok: true });
+    expect(stripe.paymentMethods.detach).toHaveBeenCalledWith('pm_b');
+    expect(stripeState.customerCard).toBe('pm_a');
+    expect(stripeState.sub.default_payment_method).toBe('pm_a');
+    expect(cards.has('fp_w')).toBe(false);
+    expect(wallet.notify).toHaveBeenCalledWith(
+      'org-1',
+      'Card not accepted',
+      noCardMessage(),
+      'fail'
+    );
+    expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
+    expect(org.subscription).toMatchObject({ subscriptionTier: 'BASE', identifier: 'sub_1' });
+    expect(org.subscription.cancelAt.getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it('a wallet card set in the portal while past due is refused and never left to pay', async () => {
+    const { service, stripe, stripeState, org, wallet } = build({ baseCustomerId: 'cus_b1' });
+    await service.syncSubscription('sub_1');
+    stripeState.sub = subscription({ status: 'past_due' });
+    await service.syncSubscription('sub_1');
+    (stripe.subscriptions.update as jest.Mock).mockClear();
+    stripeState.methods.pm_b = walletCard('pm_b', 'fp_w', 'link');
+    stripeState.customerCard = 'pm_b';
+    await expect(service.syncSubscription('sub_1')).resolves.toEqual({});
+    expect(stripe.subscriptions.update).not.toHaveBeenCalledWith('sub_1', {
+      default_payment_method: 'pm_b',
+    });
+    expect(stripe.paymentMethods.detach).toHaveBeenCalledWith('pm_b');
+    expect(stripeState.customerCard).toBe('pm_a');
+    expect(stripeState.sub.default_payment_method).toBe('pm_a');
+    expect(wallet.notify).toHaveBeenCalledWith(
+      'org-1',
+      'Card not accepted',
+      noCardMessage(),
+      'fail'
+    );
+    expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
+    expect(org.subscription.cancelAt.getTime()).toBeLessThanOrEqual(Date.now());
   });
 
   it('a card swapped in the portal to one that is taken is detached and the claimed card put back', async () => {

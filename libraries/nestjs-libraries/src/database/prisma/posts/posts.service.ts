@@ -263,6 +263,7 @@ export class PostsService {
       scheduler,
       stalled,
       overdue: activity.overdue.length,
+      overdueLastDay: activity.overdueLastDay,
       waitingOnScheduler,
       withoutJob,
       oldestOverdue: activity.overdue[0]?.publishDate || null,

@@ -40,9 +40,12 @@ export class PostsRepository {
 
   // For the publishing health check: how many top-level posts fell due
   // between `dueFrom` and `dueTo` but are still waiting, and how many posts
-  // finished (published or failed) since `activitySince`.
+  // finished (published or failed) since `activitySince`. `overdue` holds
+  // at most 20 of them, `overdueLastDay` counts every post that fell due in
+  // the 24 hours before `dueTo` and is still waiting, so a long stall shows
+  // its real size.
   async publishingActivity(dueFrom: Date, dueTo: Date, activitySince: Date) {
-    const [overdue, finished] = await Promise.all([
+    const [overdue, finished, overdueLastDay] = await Promise.all([
       this._post.model.post.findMany({
         where: {
           state: 'QUEUE',
@@ -60,8 +63,19 @@ export class PostsRepository {
           updatedAt: { gte: activitySince },
         },
       }),
+      this._post.model.post.count({
+        where: {
+          state: 'QUEUE',
+          deletedAt: null,
+          parentPostId: null,
+          publishDate: {
+            gte: new Date(dueTo.getTime() - 24 * 60 * 60 * 1000),
+            lte: dueTo,
+          },
+        },
+      }),
     ]);
-    return { overdue, finished };
+    return { overdue, finished, overdueLastDay };
   }
 
   // Just enough of an organization to tell its plan.

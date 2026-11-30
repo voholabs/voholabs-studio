@@ -32,11 +32,21 @@ import {
   BasePlanState,
 } from '@gitroom/frontend/components/base-plan/base.plan.types';
 
+// How the browser's return from Checkout went: `failed` when the return
+// could not be checked (an unknown session, or payments switched off).
+export type CheckoutReturn =
+  | 'none'
+  | 'confirming'
+  | 'success'
+  | 'cancelled'
+  | 'failed';
+
 // What the paywall shows, from the plan and the browser's return from
 // Checkout (?base=success&session_id=... or ?base=cancelled).
 export type PaywallView =
   | 'loading'
   | 'confirming'
+  | 'return_failed'
   | 'processing'
   | 'started'
   | 'active'
@@ -47,9 +57,10 @@ export type PaywallView =
 
 export const paywallView = (
   plan: BasePlanState | undefined,
-  returned: 'none' | 'confirming' | 'success' | 'cancelled'
+  returned: CheckoutReturn
 ): PaywallView => {
   if (returned === 'confirming') return 'confirming';
+  if (returned === 'failed') return 'return_failed';
   if (!plan) return 'loading';
   if (!plan.blocked) return returned === 'success' ? 'started' : 'active';
   if (plan.subscription?.paymentFailed) return 'payment_failed';
@@ -166,8 +177,19 @@ const PaywallBody: FC<{
   plan?: BasePlanState;
   refusal: string;
   cancelled: boolean;
+  // The status of a return from Checkout that could not be checked.
+  returnStatus?: number;
   onCheckAgain: () => void;
-}> = ({ view, plan, refusal, cancelled, onCheckAgain }) => {
+  onTryAgain: () => void;
+}> = ({
+  view,
+  plan,
+  refusal,
+  cancelled,
+  returnStatus,
+  onCheckAgain,
+  onTryAgain,
+}) => {
   const t = useT();
   const f = useWalletFormat(plan?.offer?.currency);
   const date = (iso?: string | null) =>
@@ -199,6 +221,32 @@ const PaywallBody: FC<{
             </div>
           )}
         </div>
+      );
+
+    case 'return_failed':
+      return (
+        <>
+          <Heading
+            title={t(
+              'base_plan_return_failed_title',
+              'Your payment could not be checked'
+            )}
+          />
+          <Notice tone="danger">
+            {returnStatus === 503
+              ? t(
+                  'base_plan_return_unavailable',
+                  'Payments are not available right now, so your payment could not be checked. Try again later, or contact support.'
+                )
+              : t(
+                  'base_plan_return_unknown',
+                  'This checkout could not be found for this workspace. Try again, or contact support if you were charged.'
+                )}
+          </Notice>
+          <button type="button" onClick={onTryAgain} className={BTN_PRIMARY}>
+            {t('base_plan_try_again', 'Try again')}
+          </button>
+        </>
       );
 
     case 'processing':
@@ -437,9 +485,7 @@ export const BasePlanPage: FC = () => {
   const handled = useRef(false);
   const result = params.get('base');
   const sessionId = params.get('session_id');
-  const [returned, setReturned] = useState<
-    'none' | 'confirming' | 'success' | 'cancelled'
-  >(() =>
+  const [returned, setReturned] = useState<CheckoutReturn>(() =>
     result === 'success' && sessionId
       ? 'confirming'
       : result === 'cancelled'
@@ -447,6 +493,7 @@ export const BasePlanPage: FC = () => {
       : 'none'
   );
   const [refusal, setRefusal] = useState('');
+  const [returnStatus, setReturnStatus] = useState<number>();
 
   useEffect(() => {
     if (handled.current || !result) return;
@@ -454,7 +501,14 @@ export const BasePlanPage: FC = () => {
     router.replace('/trial-ended');
     if (result !== 'success' || !sessionId) return;
     (async () => {
-      const { ok, body } = await actions.confirm(sessionId);
+      const { ok, status, body } = await actions.confirm(sessionId);
+      // An unknown session (404) or payments switched off (503): waiting
+      // will not change the answer.
+      if (status === 404 || status === 503) {
+        setReturnStatus(status);
+        setReturned('failed');
+        return;
+      }
       if (ok && body?.state) {
         const { message, ...state } = body;
         await mutate(state as BasePlanState, { revalidate: false });
@@ -493,7 +547,12 @@ export const BasePlanPage: FC = () => {
                 plan={plan}
                 refusal={shownRefusal}
                 cancelled={returned === 'cancelled'}
+                returnStatus={returnStatus}
                 onCheckAgain={() => mutate()}
+                onTryAgain={() => {
+                  setReturned('none');
+                  mutate();
+                }}
               />
             )}
           </div>

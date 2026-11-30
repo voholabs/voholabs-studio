@@ -114,6 +114,8 @@ describe('paywallView', () => {
       paywallView({ ...NEW_SIGNUP, state: 'plus', blocked: false } as any, 'none')
     ).toBe('active');
     expect(paywallView(NEW_SIGNUP as any, 'success')).toBe('processing');
+    expect(paywallView(NEW_SIGNUP as any, 'failed')).toBe('return_failed');
+    expect(paywallView(undefined, 'failed')).toBe('return_failed');
     expect(
       paywallView({ ...NEW_SIGNUP, refused: 'card_in_use' } as any, 'success')
     ).toBe('start_trial');
@@ -221,6 +223,54 @@ describe('Paywall page', () => {
     ).not.toBeNull();
     // The offer stays, to try another card.
     expect(screen.getByRole('button', { name: 'Start 7 days free' })).not.toBeNull();
+  });
+
+  it('shows a plain error with Try again when the return names an unknown session', async () => {
+    params = new URLSearchParams('base=success&session_id=cs_x');
+    plan = NEW_SIGNUP;
+    confirm.mockResolvedValue({
+      ok: false,
+      status: 404,
+      body: { message: 'Unknown checkout session' },
+    });
+    const { container } = await act(async () => render(<BasePlanPage />));
+    expect(confirm).toHaveBeenCalledWith('cs_x');
+    expect(screen.getByText('Your payment could not be checked')).not.toBeNull();
+    expect(
+      screen.getByText(/could not be found for this workspace/)
+    ).not.toBeNull();
+    expect(container.textContent).not.toMatch(/Almost there|Check again/);
+    expect(container.textContent).not.toMatch(/[—!]/);
+    // Try again goes back to the plan, read afresh.
+    mutate.mockClear();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    });
+    expect(mutate).toHaveBeenCalled();
+    expect(screen.queryByText('Your payment could not be checked')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start 7 days free' })).not.toBeNull();
+  });
+
+  it('shows a plain error with Try again when payments are off', async () => {
+    params = new URLSearchParams('base=success&session_id=cs_y');
+    plan = NEW_SIGNUP;
+    confirm.mockResolvedValue({ ok: false, status: 503, body: {} });
+    const { container } = await act(async () => render(<BasePlanPage />));
+    expect(screen.getByText('Your payment could not be checked')).not.toBeNull();
+    expect(screen.getByText(/Payments are not available right now/)).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Try again' })).not.toBeNull();
+    expect(container.textContent).not.toMatch(/Almost there/);
+  });
+
+  it('still says Almost there when the return could not be read for another reason', async () => {
+    params = new URLSearchParams('base=success&session_id=cs_z');
+    plan = NEW_SIGNUP;
+    confirm.mockResolvedValue({ ok: false, status: 500, body: {} });
+    await act(async () => {
+      render(<BasePlanPage />);
+    });
+    expect(screen.getByText('Almost there')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Check again' })).not.toBeNull();
   });
 
   it('words a refusal from the plan itself when the API sends no message', () => {

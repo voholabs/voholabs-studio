@@ -693,7 +693,8 @@ export class BasePlanService {
   // (each end plus the slack hours). Nothing is written over an active row of
   // the legacy plan or one without an end (a whitelist, Apex, an exemption),
   // nor over another base subscription still on. A subscription not on record
-  // yet is recorded only in good standing, after the card rule.
+  // yet is recorded only in good standing, after the card rule; one on record
+  // goes through the card rule while it is open (in good standing or unpaid).
   private async record(
     subscription: Stripe.Subscription
   ): Promise<BasePlanSyncResult> {
@@ -742,7 +743,10 @@ export class BasePlanService {
     if (!onRecord && !good) {
       return {};
     }
-    if (good) {
+    // The card rule runs for every open subscription on record, a failed
+    // payment included: a card set in the billing portal to pay it is checked
+    // and becomes the card Stripe collects with.
+    if (good || (onRecord && UNPAID_STATUSES.includes(subscription.status))) {
       const refused = await this.checkCards(org, subscription, onRecord);
       if (refused) {
         return { refused };

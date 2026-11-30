@@ -676,6 +676,86 @@ describe('syncSubscription', () => {
     });
   });
 
+  it('declined at the trial end: a free card set in the portal becomes the default, and the retry opens the row', async () => {
+    const { service, stripe, stripeState, org, cards } = build({ baseCustomerId: 'cus_b1' });
+    await service.syncSubscription('sub_1');
+    stripeState.sub = subscription({ status: 'past_due' });
+    await service.syncSubscription('sub_1');
+    expect(org.subscription.cancelAt.getTime()).toBeLessThanOrEqual(Date.now());
+    // The customer sets a new card in the portal (the customer's default).
+    stripeState.customerCard = 'pm_b';
+    await service.handleEvent({
+      id: 'evt_cu',
+      type: 'customer.updated',
+      data: {
+        object: { id: 'cus_b1', metadata: { service: 'studio', kind: 'base' } },
+        previous_attributes: { invoice_settings: {} },
+      },
+    } as any);
+    expect(cards.get('fp_b')).toBe('org-1');
+    expect(stripe.subscriptions.update).toHaveBeenCalledWith('sub_1', {
+      default_payment_method: 'pm_b',
+    });
+    expect(stripeState.sub.default_payment_method).toBe('pm_b');
+    expect(stripe.paymentMethods.detach).not.toHaveBeenCalled();
+    // Still unpaid until Stripe collects: the row stays closed.
+    expect(org.subscription.cancelAt.getTime()).toBeLessThanOrEqual(Date.now());
+    // Stripe retries with the new card and it is paid.
+    stripeState.sub = { ...stripeState.sub, status: 'active' };
+    await service.syncSubscription('sub_1');
+    expect(org.subscription.subscriptionTier).toBe('BASE');
+    expect(org.subscription.cancelAt.getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it('a taken card set in the portal while unpaid is refused and never left to pay', async () => {
+    for (const status of ['past_due', 'unpaid', 'incomplete']) {
+      const { service, stripe, stripeState, org, wallet } = build({ baseCustomerId: 'cus_b1' });
+      await service.syncSubscription('sub_1');
+      stripeState.sub = subscription({ status });
+      await service.syncSubscription('sub_1');
+      await (service as any)._repository.claimCard('fp_b', 'org-2');
+      (stripe.subscriptions.update as jest.Mock).mockClear();
+      stripeState.customerCard = 'pm_b';
+      await expect(service.syncSubscription('sub_1')).resolves.toEqual({});
+      // The taken card never becomes the subscription's card, and it is gone
+      // from the customer.
+      expect(stripe.subscriptions.update).not.toHaveBeenCalledWith('sub_1', {
+        default_payment_method: 'pm_b',
+      });
+      expect(stripe.paymentMethods.detach).toHaveBeenCalledWith('pm_b');
+      expect(stripeState.methods.pm_b.customer).toBeNull();
+      expect(stripeState.customerCard).toBe('pm_a');
+      expect(stripeState.sub.default_payment_method).toBe('pm_a');
+      expect(wallet.notify).toHaveBeenCalledWith(
+        'org-1',
+        'Card not accepted',
+        cardInUseMessage(),
+        'fail'
+      );
+      expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
+      expect(org.subscription.identifier).toBe('sub_1');
+    }
+  });
+
+  it('a failed payment with the card rule unreachable never throws from the webhook', async () => {
+    const { service, stripe, stripeState } = build({ baseCustomerId: 'cus_b1' });
+    await service.syncSubscription('sub_1');
+    stripeState.sub = subscription({ status: 'past_due' });
+    stripe.customers.retrieve.mockRejectedValue(new Error('stripe down'));
+    await expect(
+      service.handleEvent({
+        id: 'evt_pf',
+        type: 'invoice.payment_failed',
+        data: {
+          object: {
+            parent: { subscription_details: { metadata: { ...BASE_META }, subscription: 'sub_1' } },
+          },
+        },
+      } as any)
+    ).resolves.toEqual({ ok: true });
+    expect(walletAlert).toHaveBeenCalledWith(expect.stringContaining('stripe down'));
+  });
+
   it('never writes over an active legacy or forever row', async () => {
     for (const row of [
       { subscriptionTier: 'ULTIMATE', cancelAt: null },

@@ -267,6 +267,35 @@ describe('grantBaseWindow', () => {
     expect(keep).toContain('apex-stripe');
   });
 
+  it('lists a workspace whose only row is soft-deleted under softDeleted, whatever the row was, and leaves it', async () => {
+    const { data, service, find } = setup();
+    const softDeleted = [
+      row('soft-deleted-forever', { cancelAt: null, deletedAt: past(3) }),
+      row('soft-deleted-apex', { identifier: 'apex-stripe', cancelAt: future(), deletedAt: past(3) }),
+      row('soft-deleted-trial', { subscriptionTier: 'TRIAL', deletedAt: past(3) }),
+      row('soft-deleted-base', { subscriptionTier: 'BASE', cancelAt: future(), deletedAt: past(3) }),
+    ];
+    data.rows.push(...softDeleted);
+    const ids = ['soft-deleted', ...softDeleted.map((r) => r.organizationId)];
+    const before = ids.map((id) => ({ ...find(id) }));
+
+    for (const apply of [false, true]) {
+      const result = await service.grantBaseWindow(UNTIL, apply);
+      expect(result.counts.softDeleted).toBe(5);
+      expect(result.skipped.softDeleted).toEqual(ids);
+      // Listed once (so never also as a workspace without a row).
+      const listed = Object.values(result.skipped).flat();
+      for (const id of ids) {
+        expect(listed.filter((x) => x === id)).toHaveLength(1);
+      }
+    }
+    expect(ids.map((id) => find(id))).toEqual(before);
+    // The gate reads it as no plan.
+    for (const id of ids) {
+      expect(canUseApp({ subscription: find(id) })).toBe(false);
+    }
+  });
+
   it('is idempotent: a second run changes nothing and creates nothing', async () => {
     const { data, service } = setup();
     await service.grantBaseWindow(UNTIL, true);
@@ -447,6 +476,20 @@ describe('SubscriptionRepository conditions', () => {
       deletedAt: null,
     });
     expect(args.data.cancelAt).toBeInstanceOf(Date);
+  });
+
+  it('reads the shape of every row, soft-deleted ones included', async () => {
+    const { repository, subscription } = build();
+    await repository.getSubscriptionShapes();
+    expect(subscription.findMany).toHaveBeenCalledWith({
+      select: {
+        organizationId: true,
+        subscriptionTier: true,
+        cancelAt: true,
+        deletedAt: true,
+        identifier: true,
+      },
+    });
   });
 
   it('lists workspaces without a row by id only', async () => {

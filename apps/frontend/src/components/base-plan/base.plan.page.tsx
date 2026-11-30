@@ -69,7 +69,7 @@ export const refusalText = (
   return refused === 'no_card'
     ? t(
         'base_plan_refused_no_card',
-        'This payment method cannot be used. Pay with a card.'
+        'The plan can only be paid with a card. Use a card, or contact support.'
       )
     : t(
         'base_plan_refused_card_in_use',

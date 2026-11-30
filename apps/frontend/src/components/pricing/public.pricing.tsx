@@ -27,6 +27,8 @@ import {
   PlusEarlyBird,
   PlusOffer,
 } from '@gitroom/frontend/components/plus/plus.types';
+import { BasePlanPublicCard } from '@gitroom/frontend/components/base-plan/base.plan.public';
+import { BasePlanOffer } from '@gitroom/frontend/components/base-plan/base.plan.types';
 
 // GET /public/prices
 export interface PublicPrices {
@@ -39,6 +41,8 @@ export interface PublicPrices {
   research?: WalletResearchPrice[];
   // The Plus offer; null when Plus is not offered.
   plus?: PlusOffer | null;
+  // The Studio plan; null when it is not offered.
+  base?: BasePlanOffer | null;
 }
 
 // For a signed-in workspace: its early bird (GET /wallet/plus, read by the
@@ -132,6 +136,12 @@ export const PublicPricing: FC<{
             )}
           </div>
         </div>
+
+        {!!prices?.base && (
+          <section className="w-full max-w-[880px] self-center py-[12px]">
+            <BasePlanPublicCard offer={prices.base} signedIn={signedIn} />
+          </section>
+        )}
 
         {!!prices?.plus && !earlyBird?.plus && (
           <section className="w-full max-w-[880px] self-center py-[12px]">

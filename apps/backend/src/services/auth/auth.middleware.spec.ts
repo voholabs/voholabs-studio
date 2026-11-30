@@ -454,6 +454,17 @@ describe('AuthMiddleware paywall', () => {
       expect(req.org.id).toBe('blocked');
     });
 
+    it('lets a super admin through in their own workspace without a plan', async () => {
+      for (const path of ['/admin/growth', '/posts']) {
+        const { next, error, req } = await attempt(path, [org('own', shapes.expired)], {
+          isSuperAdmin: true,
+        });
+        expect(error).toBeUndefined();
+        expect(next).toHaveBeenCalled();
+        expect(req.org.id).toBe('own');
+      }
+    });
+
     it('lands a member in a workspace that can use the app', async () => {
       const { req, next } = await attempt('/posts', [
         org('own', shapes.trialNotStarted),

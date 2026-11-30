@@ -208,9 +208,13 @@ export class AuthMiddleware implements NestMiddleware {
 
     // With the paywall on, a workspace without a plan can read itself, pay,
     // switch workspace, delete the account or leave (`paywallOpenPaths`).
-    // An admin impersonating somebody returned further up and never gets here.
+    // An admin impersonating somebody returned further up and never gets here;
+    // a super admin in their own workspace goes through, so /admin stays
+    // reachable whatever that workspace's plan.
     if (
       paywallEnabled() &&
+      // @ts-ignore
+      !req.user?.isSuperAdmin &&
       // @ts-ignore
       !canUseApp(req.org) &&
       !isPaywallOpenPath(path)

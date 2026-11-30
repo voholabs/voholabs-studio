@@ -12,7 +12,10 @@ const repository = () => {
     findMany: jest.fn(async () => []),
     findUnique: jest.fn(async () => null),
   };
-  const userOrganization = { findFirst: jest.fn(async () => null) };
+  const userOrganization = {
+    findFirst: jest.fn(async () => null),
+    findMany: jest.fn(async () => [] as any[]),
+  };
   const repo = new OrganizationRepository(
     { model: { organization } } as any,
     { model: { userOrganization } } as any,
@@ -144,9 +147,10 @@ describe('OrganizationRepository gate loaders', () => {
       (oAuthAuthorization.findFirst.mock.calls[0] as any)[0].include
         .organization.include,
       (organization.findFirst.mock.calls[0] as any)[0].include,
-      (organization.findMany.mock.calls[0] as any)[0].include,
       (organization.findUnique.mock.calls[0] as any)[0].include,
       (userOrganization.findFirst.mock.calls[0] as any)[0].select.organization
+        .include,
+      (userOrganization.findMany.mock.calls[0] as any)[0].select.organization
         .include,
     ];
     for (const include of includes) {
@@ -159,5 +163,41 @@ describe('OrganizationRepository gate loaders', () => {
         provider: true,
       });
     }
+  });
+});
+
+describe('OrganizationRepository.getOrgsByUserId', () => {
+  it('lists the workspaces oldest membership first, the id breaking a tie', async () => {
+    const { repo, userOrganization } = repository();
+    await repo.getOrgsByUserId('user');
+    const args = (userOrganization.findMany.mock.calls[0] as any)[0];
+    expect(args.where).toEqual({ userId: 'user', organization: { deletedAt: null } });
+    expect(args.orderBy).toEqual([{ createdAt: 'asc' }, { id: 'asc' }]);
+  });
+
+  it('keeps the shape callers read: the workspace with the user\'s own membership as users[0]', async () => {
+    const { repo, userOrganization } = repository();
+    userOrganization.findMany.mockResolvedValueOnce([
+      {
+        disabled: false,
+        role: 'SUPERADMIN',
+        organization: { id: 'org-a', name: 'A', subscription: null, wallet: null },
+      },
+      {
+        disabled: true,
+        role: 'USER',
+        organization: { id: 'org-b', name: 'B', subscription: { subscriptionTier: 'BASE' }, wallet: null },
+      },
+    ]);
+    expect(await repo.getOrgsByUserId('user')).toEqual([
+      { id: 'org-a', name: 'A', subscription: null, wallet: null, users: [{ disabled: false, role: 'SUPERADMIN' }] },
+      {
+        id: 'org-b',
+        name: 'B',
+        subscription: { subscriptionTier: 'BASE' },
+        wallet: null,
+        users: [{ disabled: true, role: 'USER' }],
+      },
+    ]);
   });
 });

@@ -272,41 +272,44 @@ export class OrganizationRepository {
     });
   }
 
+  // The user's workspaces, oldest membership first (the id breaks a tie), so
+  // the default workspace of a user with several is the same on every
+  // request. Each carries the user's own membership as `users[0]`.
   async getOrgsByUserId(userId: string) {
-    return this._organization.model.organization.findMany({
+    const memberships = await this._userOrg.model.userOrganization.findMany({
       where: {
-        deletedAt: null,
-        users: {
-          some: {
-            userId,
-          },
+        userId,
+        organization: {
+          deletedAt: null,
         },
       },
-      include: {
-        users: {
-          where: {
-            userId,
-          },
-          select: {
-            disabled: true,
-            role: true,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: {
+        disabled: true,
+        role: true,
+        organization: {
+          include: {
+            subscription: {
+              select: {
+                subscriptionTier: true,
+                totalChannels: true,
+                isLifetime: true,
+                cancelAt: true,
+                deletedAt: true,
+                identifier: true,
+                provider: true,
+                createdAt: true,
+              },
+            },
+            wallet: PLUS_WALLET_SELECT,
           },
         },
-        subscription: {
-          select: {
-            subscriptionTier: true,
-            totalChannels: true,
-            isLifetime: true,
-            cancelAt: true,
-            deletedAt: true,
-            identifier: true,
-            provider: true,
-            createdAt: true,
-          },
-        },
-        wallet: PLUS_WALLET_SELECT,
       },
     });
+    return memberships.map(({ organization, disabled, role }) => ({
+      ...organization,
+      users: [{ disabled, role }],
+    }));
   }
 
   async getOrgById(id: string) {

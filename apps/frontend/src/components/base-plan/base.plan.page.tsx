@@ -1,0 +1,505 @@
+'use client';
+
+import React, { FC, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import clsx from 'clsx';
+import { useRouter, useSearchParams } from 'next/navigation';
+import posthog from 'posthog-js';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { useVariables } from '@gitroom/react/helpers/variable.context';
+import { setCookie } from '@gitroom/frontend/components/layout/layout.context';
+import { Logo } from '@gitroom/frontend/components/new-layout/logo';
+import { useWalletFormat } from '@gitroom/frontend/components/wallet/wallet.hooks';
+import {
+  BTN_PRIMARY,
+  BTN_SIMPLE,
+  CARD,
+  Spinner,
+} from '@gitroom/frontend/components/wallet/wallet.ui';
+import {
+  useBasePlan,
+  useBasePlanActions,
+  useBasePlanSelf,
+  useBasePlanWorkspaces,
+} from '@gitroom/frontend/components/base-plan/base.plan.hooks';
+import {
+  BasePlanOfferPicker,
+  BasePlanTrialLimits,
+  BASE_PILL,
+  checkoutError,
+} from '@gitroom/frontend/components/base-plan/base.plan.offer';
+import {
+  BasePlanRefusal,
+  BasePlanState,
+} from '@gitroom/frontend/components/base-plan/base.plan.types';
+
+// What the paywall shows, from the plan and the browser's return from
+// Checkout (?base=success&session_id=... or ?base=cancelled).
+export type PaywallView =
+  | 'loading'
+  | 'confirming'
+  | 'processing'
+  | 'started'
+  | 'active'
+  | 'payment_failed'
+  | 'unavailable'
+  | 'start_trial'
+  | 'ended';
+
+export const paywallView = (
+  plan: BasePlanState | undefined,
+  returned: 'none' | 'confirming' | 'success' | 'cancelled'
+): PaywallView => {
+  if (returned === 'confirming') return 'confirming';
+  if (!plan) return 'loading';
+  if (!plan.blocked) return returned === 'success' ? 'started' : 'active';
+  if (plan.subscription?.paymentFailed) return 'payment_failed';
+  if (!plan.offer) return 'unavailable';
+  if (returned === 'success' && !plan.refused) return 'processing';
+  return plan.trialEligible ? 'start_trial' : 'ended';
+};
+
+// The refusal of a card at Checkout, in the API's words when it sends them.
+export const refusalText = (
+  t: ReturnType<typeof useT>,
+  refused: BasePlanRefusal | string | null | undefined,
+  message?: string
+) => {
+  if (!refused) return '';
+  if (message) return message;
+  return refused === 'no_card'
+    ? t(
+        'base_plan_refused_no_card',
+        'This payment method cannot be used. Pay with a card.'
+      )
+    : t(
+        'base_plan_refused_card_in_use',
+        'This card is already used by another Voholabs Studio account. Use a different card, or contact support.'
+      );
+};
+
+// A full page load into the app: nothing loaded while the paywall showed is
+// kept in a cache.
+const openStudio = () => {
+  window.location.href = '/';
+};
+
+const Notice: FC<{ tone: 'warm' | 'danger' | 'muted'; children: ReactNode }> = ({
+  tone,
+  children,
+}) => (
+  <div
+    role={tone === 'muted' ? 'status' : 'alert'}
+    className={clsx(
+      'rounded-[12px] px-[16px] py-[12px] text-[14px] leading-[1.55]',
+      tone === 'warm' && 'border border-warmRing bg-warmSoft',
+      tone === 'danger' && 'bg-dangerSoft text-danger',
+      tone === 'muted' && 'bg-newBgLineColor text-textItemBlur'
+    )}
+  >
+    {children}
+  </div>
+);
+
+const Heading: FC<{ pill?: string; title: string; body?: ReactNode }> = ({
+  pill,
+  title,
+  body,
+}) => (
+  <div className="flex flex-col gap-[8px]">
+    {!!pill && <span className={clsx(BASE_PILL, 'self-start')}>{pill}</span>}
+    <h1 className="text-[26px] mobile:text-[22px] font-[600] leading-[1.2]">
+      {title}
+    </h1>
+    {!!body && (
+      <div className="text-[15px] leading-[1.55] text-textItemBlur">{body}</div>
+    )}
+  </div>
+);
+
+// Nothing is deleted while there is no plan; posts that come due fail.
+const NothingDeleted: FC = () => {
+  const t = useT();
+  return (
+    <Notice tone="muted">
+      {t(
+        'base_plan_nothing_deleted',
+        'Nothing is deleted. Posts that come due while there is no plan fail and show as failed in the calendar. You can reschedule them after you pay.'
+      )}
+    </Notice>
+  );
+};
+
+const UpdateCard: FC = () => {
+  const t = useT();
+  const actions = useBasePlanActions();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const open = useCallback(async () => {
+    setBusy(true);
+    setError('');
+    const { ok, status, body } = await actions.portal();
+    if (ok && body?.url) {
+      window.location.href = body.url;
+      return;
+    }
+    setBusy(false);
+    setError(checkoutError(t, status, body));
+  }, [actions, t]);
+  return (
+    <div className="flex flex-col gap-[12px]">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={open}
+        className={clsx(BTN_PRIMARY, 'w-full')}
+      >
+        {busy && <Spinner size={16} />}
+        {t('base_plan_update_card', 'Update card')}
+      </button>
+      {!!error && <Notice tone="danger">{error}</Notice>}
+    </div>
+  );
+};
+
+const PaywallBody: FC<{
+  view: PaywallView;
+  plan?: BasePlanState;
+  refusal: string;
+  cancelled: boolean;
+  onCheckAgain: () => void;
+}> = ({ view, plan, refusal, cancelled, onCheckAgain }) => {
+  const t = useT();
+  const f = useWalletFormat(plan?.offer?.currency);
+  const date = (iso?: string | null) =>
+    iso ? f.dayMonthYear(new Date(iso)) : '';
+
+  const top = (
+    <>
+      {!!refusal && <Notice tone="danger">{refusal}</Notice>}
+      {cancelled && !refusal && (
+        <Notice tone="muted">
+          {t(
+            'base_plan_checkout_cancelled',
+            'Checkout cancelled. Nothing was charged.'
+          )}
+        </Notice>
+      )}
+    </>
+  );
+
+  switch (view) {
+    case 'loading':
+    case 'confirming':
+      return (
+        <div className="flex flex-col items-center gap-[12px] py-[24px]" role="status">
+          <Spinner size={28} />
+          {view === 'confirming' && (
+            <div className="text-[14px] text-textItemBlur">
+              {t('base_plan_confirming', 'Checking your payment.')}
+            </div>
+          )}
+        </div>
+      );
+
+    case 'processing':
+      return (
+        <>
+          <Heading
+            title={t('base_plan_processing_title', 'Almost there')}
+            body={t(
+              'base_plan_processing_body',
+              'Stripe is still confirming your card. This takes a few seconds.'
+            )}
+          />
+          <button type="button" onClick={onCheckAgain} className={BTN_PRIMARY}>
+            {t('base_plan_check_again', 'Check again')}
+          </button>
+        </>
+      );
+
+    case 'started':
+      return (
+        <>
+          <Heading
+            pill={
+              plan?.state === 'trial'
+                ? t('base_plan_pill_trial', 'Trial')
+                : undefined
+            }
+            title={
+              plan?.state === 'trial'
+                ? t('base_plan_started_trial_title', 'Your trial has started')
+                : t('base_plan_started_paid_title', 'You are subscribed')
+            }
+            body={
+              plan?.state === 'trial' && plan.endsAt
+                ? t(
+                    'base_plan_started_trial_body',
+                    'Nothing is charged before {{date}}. You can cancel any time before then in Settings.',
+                    { date: date(plan.endsAt) }
+                  )
+                : t(
+                    'base_plan_started_paid_body',
+                    'Thank you. Your plan is active.'
+                  )
+            }
+          />
+          {plan?.state === 'trial' && <BasePlanTrialLimits offer={plan.offer} />}
+          <button type="button" onClick={openStudio} className={BTN_PRIMARY}>
+            {t('base_plan_open_studio', 'Open Studio')}
+          </button>
+        </>
+      );
+
+    case 'active':
+      return (
+        <>
+          <Heading
+            title={t('base_plan_active_title', 'Your workspace is active')}
+            body={t(
+              'base_plan_active_body',
+              'There is nothing to pay right now.'
+            )}
+          />
+          <button type="button" onClick={openStudio} className={BTN_PRIMARY}>
+            {t('base_plan_open_studio', 'Open Studio')}
+          </button>
+        </>
+      );
+
+    case 'payment_failed':
+      return (
+        <>
+          <Heading
+            pill={t('base_plan_pill_payment_failed', 'Payment failed')}
+            title={t('base_plan_payment_failed_title', 'Your last payment failed')}
+            body={t(
+              'base_plan_payment_failed_body',
+              'Update your card and the payment is tried again. The workspace opens again as soon as it goes through.'
+            )}
+          />
+          <UpdateCard />
+          <NothingDeleted />
+        </>
+      );
+
+    case 'unavailable':
+      return (
+        <>
+          <Heading
+            title={t('base_plan_ended_title', 'Subscribe to keep using Voholabs Studio')}
+            body={t(
+              'base_plan_unavailable_body',
+              'Subscriptions cannot be started right now. Try again later, or contact support.'
+            )}
+          />
+          <NothingDeleted />
+        </>
+      );
+
+    case 'start_trial':
+      return (
+        <>
+          {top}
+          <Heading
+            pill={t('base_plan_pill_card_needed', 'Card needed')}
+            title={t('base_plan_trial_title', 'Start your {{days}} days free', {
+              days: plan!.offer!.trialDays,
+            })}
+            body={t(
+              'base_plan_trial_body',
+              'Pick monthly or yearly. You can cancel any time during the trial.'
+            )}
+          />
+          <BasePlanTrialLimits offer={plan!.offer} />
+          <BasePlanOfferPicker offer={plan!.offer!} trial={true} />
+        </>
+      );
+
+    case 'ended':
+    default:
+      return (
+        <>
+          {top}
+          <Heading
+            title={t('base_plan_ended_title', 'Subscribe to keep using Voholabs Studio')}
+            body={
+              plan?.endsAt
+                ? t(
+                    'base_plan_ended_on',
+                    'Your access ended on {{date}}.',
+                    { date: date(plan.endsAt) }
+                  )
+                : t(
+                    'base_plan_ended_body',
+                    'This workspace has no active plan.'
+                  )
+            }
+          />
+          <BasePlanOfferPicker offer={plan!.offer!} trial={false} />
+          <NothingDeleted />
+        </>
+      );
+  }
+};
+
+// Switch workspace (when there is more than one) and log out: the only other
+// ways out of the paywall.
+const PaywallExits: FC = () => {
+  const t = useT();
+  const { isSecured } = useVariables();
+  const actions = useBasePlanActions();
+  const { data: self } = useBasePlanSelf();
+  const { data: workspaces } = useBasePlanWorkspaces();
+  const others = (workspaces || []).filter((w) => w.id !== self?.orgId);
+
+  const [switching, setSwitching] = useState('');
+  const [switchFailed, setSwitchFailed] = useState(false);
+  const switchTo = useCallback(
+    async (id: string) => {
+      setSwitching(id);
+      setSwitchFailed(false);
+      const { ok } = await actions.switchWorkspace(id);
+      if (ok) {
+        openStudio();
+        return;
+      }
+      setSwitching('');
+      setSwitchFailed(true);
+    },
+    [actions]
+  );
+
+  const logout = useCallback(async () => {
+    if (!isSecured) {
+      setCookie('auth', '', -10);
+    } else {
+      await actions.logout();
+    }
+    try {
+      if ((posthog as any).__loaded) posthog.reset();
+    } catch {
+      // Analytics never blocks a logout.
+    }
+    window.location.href = '/';
+  }, [actions, isSecured]);
+
+  return (
+    <div className="flex flex-col gap-[12px]">
+      {!!self && others.length > 0 && (
+        <div className="flex flex-col gap-[8px]">
+          <div className="text-[13px] text-textItemBlur">
+            {t('base_plan_switch_workspace', 'Switch to another workspace')}
+          </div>
+          <div className="flex flex-wrap gap-[8px]">
+            {others.map((w) => (
+              <button
+                key={w.id}
+                type="button"
+                disabled={!!switching}
+                onClick={() => switchTo(w.id)}
+                className={clsx(BTN_SIMPLE, 'h-[36px] text-[14px] max-w-full')}
+              >
+                {switching === w.id && <Spinner size={14} />}
+                <span className="truncate">{w.name}</span>
+              </button>
+            ))}
+          </div>
+          {switchFailed && (
+            <Notice tone="danger">
+              {t(
+                'base_plan_switch_failed',
+                'The workspace could not be switched. Try again.'
+              )}
+            </Notice>
+          )}
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={logout}
+        className="self-start text-[14px] text-textItemBlur underline hover:text-newTextColor"
+      >
+        {t('base_plan_logout', 'Log out')}
+      </button>
+    </div>
+  );
+};
+
+// The paywall at /trial-ended. It renders alone, never inside the app layout,
+// and leaves for the app with a full page load.
+export const BasePlanPage: FC = () => {
+  const t = useT();
+  const params = useSearchParams();
+  const router = useRouter();
+  const actions = useBasePlanActions();
+  const { data: plan, error, mutate } = useBasePlan();
+  const handled = useRef(false);
+  const result = params.get('base');
+  const sessionId = params.get('session_id');
+  const [returned, setReturned] = useState<
+    'none' | 'confirming' | 'success' | 'cancelled'
+  >(() =>
+    result === 'success' && sessionId
+      ? 'confirming'
+      : result === 'cancelled'
+      ? 'cancelled'
+      : 'none'
+  );
+  const [refusal, setRefusal] = useState('');
+
+  useEffect(() => {
+    if (handled.current || !result) return;
+    handled.current = true;
+    router.replace('/trial-ended');
+    if (result !== 'success' || !sessionId) return;
+    (async () => {
+      const { ok, body } = await actions.confirm(sessionId);
+      if (ok && body?.state) {
+        const { message, ...state } = body;
+        await mutate(state as BasePlanState, { revalidate: false });
+        setRefusal(refusalText(t, body.refused, message));
+      } else {
+        await mutate();
+      }
+      setReturned('success');
+    })();
+  }, [result, sessionId, router, actions, mutate, t]);
+
+  const view = paywallView(plan, returned);
+  const shownRefusal =
+    refusal || (view === 'start_trial' || view === 'ended'
+      ? refusalText(t, plan?.refused)
+      : '');
+
+  return (
+    <div className="bg-newBgColor text-newTextColor flex flex-1 min-h-screen w-full p-[12px] mobile:p-[8px]">
+      <div className="flex flex-1 flex-col items-center rounded-[12px] bg-newBgColorInner px-[20px] py-[40px] mobile:px-[16px] mobile:py-[24px] custom:py-[24px]">
+        <div className="w-full max-w-[560px] flex flex-col gap-[24px] custom:gap-[16px]">
+          <div className="flex">
+            <Logo />
+          </div>
+          <div className={clsx(CARD, 'p-[24px] mobile:p-[16px] flex flex-col gap-[20px] custom:gap-[14px]')}>
+            {error && !plan ? (
+              <Notice tone="danger">
+                {t(
+                  'base_plan_load_failed',
+                  'Your plan could not be loaded. Reload the page to try again.'
+                )}
+              </Notice>
+            ) : (
+              <PaywallBody
+                view={view}
+                plan={plan}
+                refusal={shownRefusal}
+                cancelled={returned === 'cancelled'}
+                onCheckAgain={() => mutate()}
+              />
+            )}
+          </div>
+          <PaywallExits />
+        </div>
+      </div>
+    </div>
+  );
+};

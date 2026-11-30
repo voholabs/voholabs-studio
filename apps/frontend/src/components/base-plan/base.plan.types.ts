@@ -1,0 +1,56 @@
+// Shapes returned by GET /base-plan and the calls next to it. Money is in the
+// smallest unit of the currency (900 = 9.00).
+
+export type BasePlanInterval = 'month' | 'year';
+
+// included: a plan that already covers Studio. plus: Plus covers the app.
+// trial: the Stripe trial is running. paid: the base plan is paid. window: an
+// existing workspace's free period. none: no active plan. Only trial and
+// window show a notice.
+export type BasePlanStateName =
+  | 'included'
+  | 'plus'
+  | 'trial'
+  | 'paid'
+  | 'window'
+  | 'none';
+
+export type BasePlanRefusal = 'card_in_use' | 'no_card';
+
+export interface BasePlanOffer {
+  currency: string;
+  monthly: number;
+  yearly: number;
+  trialDays: number;
+  // The trial's caps. The block and the paywall show them when present.
+  trialLimits?: { channels: number; postsPerMonth: number } | null;
+}
+
+export interface BasePlanSubscription {
+  status: string;
+  interval: BasePlanInterval | null;
+  nextChargeAt: string | null;
+  // Set when the subscription will not renew: access ends on this date.
+  cancelsAt: string | null;
+  paymentFailed: boolean;
+}
+
+export interface BasePlanState {
+  // A string, not the union: a state this build does not know shows nothing.
+  state: BasePlanStateName | string;
+  blocked: boolean;
+  endsAt: string | null;
+  offer: BasePlanOffer | null;
+  trialEligible: boolean;
+  subscription: BasePlanSubscription | null;
+  refused: BasePlanRefusal | null;
+  // Only on the browser's return from Checkout, when the API words the refusal.
+  message?: string;
+}
+
+// `plan` on GET /user/self.
+export interface UserPlan {
+  state: BasePlanStateName | string;
+  endsAt: string | null;
+  blocked: boolean;
+}

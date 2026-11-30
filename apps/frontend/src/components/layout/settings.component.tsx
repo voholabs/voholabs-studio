@@ -35,6 +35,10 @@ import { UsageComponent } from '@gitroom/frontend/components/settings/usage.comp
 import { AppsComponent } from '@gitroom/frontend/components/settings/apps.component';
 import { ThirdPartyComponent } from '@gitroom/frontend/components/third-parties/third-party.component';
 import { Plugs } from '@gitroom/frontend/components/plugs/plugs';
+import {
+  BasePlanBlock,
+  PLAN_BLOCK_STATES,
+} from '@gitroom/frontend/components/base-plan/base.plan.block';
 export const SettingsPopup: FC<{
   getRef?: Ref<any>;
 }> = (props) => {
@@ -57,6 +61,7 @@ export const SettingsPopup: FC<{
   }, []);
   const url = useSearchParams();
   const showLogout = !url.get('onboarding') || user?.tier?.current === 'FREE';
+  const showPlan = PLAN_BLOCK_STATES.includes(user?.plan?.state || '');
   const loadProfile = useCallback(async () => {
     const personal = await (await fetch('/user/personal')).json();
     form.setValue('fullname', personal.name || '');
@@ -88,6 +93,9 @@ export const SettingsPopup: FC<{
   const list = useMemo(() => {
     const arr = [];
     arr.push({ tab: 'global_settings', label: t('global_settings', 'Global Settings') });
+    if (showPlan) {
+      arr.push({ tab: 'plan', label: t('base_plan_tab', 'Plan') });
+    }
     // Populate tabs based on user permissions
     if (user?.tier?.public_api && isGeneral && showLogout) {
       arr.push({ tab: 'agents', label: t('connect_agent', 'Connect Agent') });
@@ -112,7 +120,7 @@ export const SettingsPopup: FC<{
     arr.push({ tab: 'apps', label: t('apps', 'Apps') });
 
     return arr;
-  }, [user, isGeneral, showLogout, t]);
+  }, [user, isGeneral, showLogout, showPlan, t]);
 
   const [tab, setTab] = useState(() => {
     const requested = url.get('tab');
@@ -173,6 +181,11 @@ export const SettingsPopup: FC<{
               {tab === 'global_settings' && (
                 <div>
                   <GlobalSettings />
+                </div>
+              )}
+              {tab === 'plan' && showPlan && (
+                <div>
+                  <BasePlanBlock />
                 </div>
               )}
               {tab === 'teams' &&

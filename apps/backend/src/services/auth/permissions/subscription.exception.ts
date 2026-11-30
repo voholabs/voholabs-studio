@@ -52,9 +52,12 @@ export class SubscriptionExceptionFilter implements ExceptionFilter {
       return;
     }
 
+    // `section` names the refusal (a plan cap is `channel` or
+    // `posts_per_month`), so the app can word its dialog for it.
     response.status(status).json({
       statusCode: status,
       message,
+      section: error.section,
       url:
         process.env.FRONTEND_URL +
         (isOnboarding ? '/launches' : isTrial ? '/trial-ended' : '/billing'),

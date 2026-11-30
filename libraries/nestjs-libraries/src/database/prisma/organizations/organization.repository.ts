@@ -9,8 +9,23 @@ import { Injectable } from '@nestjs/common';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { CreateOrgUserDto } from '@gitroom/nestjs-libraries/dtos/auth/create.org.user.dto';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
-import { newTrialCancelAt } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
+import {
+  newTrialCancelAt,
+  paywallEnabled,
+  trialMaxChannels,
+} from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
+
+// The Plus fields of the wallet, for the loaders the access gate reads
+// (`canUseApp`). Nothing else of the wallet is loaded with a workspace.
+export const PLUS_WALLET_SELECT = {
+  select: {
+    plusSubscriptionId: true,
+    plusStatus: true,
+    plusPeriodEnd: true,
+    frozenAt: true,
+  },
+} as const;
 
 @Injectable()
 export class OrganizationRepository {
@@ -74,8 +89,10 @@ export class OrganizationRepository {
             cancelAt: true,
             deletedAt: true,
             identifier: true,
+            provider: true,
           },
         },
+        wallet: PLUS_WALLET_SELECT,
       },
     });
   }
@@ -138,8 +155,10 @@ export class OrganizationRepository {
                 cancelAt: true,
                 deletedAt: true,
                 identifier: true,
+                provider: true,
               },
             },
+            wallet: PLUS_WALLET_SELECT,
           },
         },
       },
@@ -229,6 +248,7 @@ export class OrganizationRepository {
                 isLifetime: true,
                 period: true,
                 cancelAt: true,
+                provider: true,
               },
             },
           },
@@ -286,9 +306,11 @@ export class OrganizationRepository {
             cancelAt: true,
             deletedAt: true,
             identifier: true,
+            provider: true,
             createdAt: true,
           },
         },
+        wallet: PLUS_WALLET_SELECT,
       },
     });
   }
@@ -313,8 +335,13 @@ export class OrganizationRepository {
             totalChannels: true,
             isLifetime: true,
             createdAt: true,
+            cancelAt: true,
+            deletedAt: true,
+            identifier: true,
+            provider: true,
           },
         },
+        wallet: PLUS_WALLET_SELECT,
       },
     });
   }
@@ -337,6 +364,7 @@ export class OrganizationRepository {
               subscriptionTier: true,
               period: true,
               identifier: true,
+              provider: true,
               totalChannels: true,
               isLifetime: true,
               cancelAt: true,
@@ -485,16 +513,27 @@ export class OrganizationRepository {
         apiKey: AuthService.fixedEncryption(makeSecureId(20)),
         allowTrial: true,
         isTrailing: true,
-        // Free trial: a whitelist entry that expires. Whitelisting an
-        // organization later is the same row with `cancelAt: null`.
+        // Every new workspace gets a row, so none is ever left without one.
+        // With the paywall on it is a TRIAL row that has already ended: the
+        // workspace starts on the plan page, and Checkout starts its trial.
+        // Otherwise it is a whitelist entry that expires (whitelisting it
+        // later is the same row with `cancelAt: null`).
         subscription: {
-          create: {
-            subscriptionTier: 'ULTIMATE',
-            totalChannels: 1000000,
-            period: 'MONTHLY',
-            identifier: makeId(5),
-            cancelAt: newTrialCancelAt(),
-          },
+          create: paywallEnabled()
+            ? {
+                subscriptionTier: 'TRIAL',
+                totalChannels: trialMaxChannels(),
+                period: 'MONTHLY',
+                identifier: makeId(5),
+                cancelAt: new Date(),
+              }
+            : {
+                subscriptionTier: 'ULTIMATE',
+                totalChannels: 1000000,
+                period: 'MONTHLY',
+                identifier: makeId(5),
+                cancelAt: newTrialCancelAt(),
+              },
         },
         users: {
           create: {

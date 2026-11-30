@@ -1,0 +1,82 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { mcpPaymentRequired } from '@gitroom/nestjs-libraries/chat/mcp.paywall';
+
+const past = new Date(Date.now() - 86400000);
+const future = new Date(Date.now() + 86400000);
+const expired = { subscriptionTier: 'ULTIMATE', cancelAt: past };
+const plus = {
+  plusSubscriptionId: 'sub_plus',
+  plusStatus: 'active',
+  plusPeriodEnd: future,
+  frozenAt: null,
+};
+
+const answer = (org: any) => {
+  const res: any = { status: jest.fn(() => res), json: jest.fn(() => res) };
+  return { answered: mcpPaymentRequired(org, res), res };
+};
+
+describe('mcpPaymentRequired', () => {
+  const OLD_ENV = process.env;
+  beforeEach(() => {
+    process.env = { ...OLD_ENV, FRONTEND_URL: 'https://studio.example.com' };
+    delete process.env.PAYWALL_ENFORCED;
+    delete process.env.STRIPE_PUBLISHABLE_KEY;
+    delete process.env.STRIPE_SECRET_KEY;
+  });
+  afterEach(() => {
+    process.env = OLD_ENV;
+  });
+
+  it('turns nobody away with the paywall off', () => {
+    for (const subscription of [
+      expired,
+      { subscriptionTier: 'TRIAL', cancelAt: past },
+      null,
+    ]) {
+      const { answered, res } = answer({ id: 'o', subscription });
+      expect(answered).toBe(false);
+      expect(res.status).not.toHaveBeenCalled();
+    }
+  });
+
+  it('answers a workspace without a plan with 402 once the paywall is on', () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    const { answered, res } = answer({ id: 'o', subscription: expired });
+    expect(answered).toBe(true);
+    expect(res.status).toHaveBeenCalledWith(402);
+    expect(res.json).toHaveBeenCalledWith({
+      error: 'payment_required',
+      error_description: expect.stringContaining(
+        'https://studio.example.com/trial-ended'
+      ),
+    });
+  });
+
+  it('lets an active row, no row and Plus through with the paywall on', () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    for (const org of [
+      { id: 'o', subscription: { ...expired, cancelAt: null } },
+      { id: 'o', subscription: { subscriptionTier: 'BASE', cancelAt: future } },
+      { id: 'o', subscription: null },
+      { id: 'o', subscription: expired, wallet: plus },
+    ]) {
+      expect(answer(org).answered).toBe(false);
+    }
+  });
+});
+
+// Every MCP route that serves a workspace checks its plan before the rate
+// limit; only the self-hosted relay, which has no workspace here, does not.
+describe('start.mcp paywall wiring', () => {
+  const source = readFileSync(join(__dirname, 'start.mcp.ts'), 'utf8');
+
+  it('checks the plan wherever a workspace is rate limited', () => {
+    const limited = source.match(/await rateLimited\((auth|req\.auth),/g) || [];
+    const checked =
+      source.match(/mcpPaymentRequired\((auth|req\.auth), res\)/g) || [];
+    expect(limited.length).toBe(4);
+    expect(checked.length).toBe(limited.length);
+  });
+});

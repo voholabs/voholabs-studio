@@ -32,6 +32,7 @@ import { WalletService } from '@gitroom/nestjs-libraries/database/prisma/wallet/
 import { hasAccess } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 import { bufferJsonBody } from '@gitroom/nestjs-libraries/chat/mcp.body';
 import { fromGateway } from '@gitroom/nestjs-libraries/chat/mcp.gateway';
+import { mcpPaymentRequired } from '@gitroom/nestjs-libraries/chat/mcp.paywall';
 import { trackAgentConnection } from '@gitroom/nestjs-libraries/track/product.analytics';
 import { AgentConnectionService } from '@gitroom/nestjs-libraries/database/prisma/agent-connections/agent-connection.service';
 import {
@@ -122,8 +123,9 @@ export const startMcp = async (app: INestApplication) => {
   const resolveSelfHosted = (token: string) =>
     oauthService.getSelfHostedByAccessToken(token);
 
-  // The free plan keeps the MCP, and the paid tools refuse on their own (see
-  // paidOnly), so nothing is turned away here for its plan. These routes are
+  // A workspace on the scheduler keeps the MCP, and the paid tools refuse on
+  // their own (see paidOnly). Only a workspace without any plan is turned away,
+  // once the paywall is on (mcpPaymentRequired). These routes are
   // raw middleware and never reach the Nest throttler, hence a limit of their
   // own: a fixed window per organization. Redis being down must not take the
   // MCP with it, so a failed count lets the request through.
@@ -458,6 +460,9 @@ export const startMcp = async (app: INestApplication) => {
       return;
     }
 
+    if (mcpPaymentRequired(auth, res)) {
+      return;
+    }
     if (await rateLimited(auth, res)) {
       return;
     }
@@ -521,6 +526,10 @@ export const startMcp = async (app: INestApplication) => {
     }
 
     // @ts-ignore
+    if (mcpPaymentRequired(req.auth, res)) {
+      return;
+    }
+    // @ts-ignore
     if (await rateLimited(req.auth, res)) {
       return;
     }
@@ -578,6 +587,10 @@ export const startMcp = async (app: INestApplication) => {
       return;
     }
 
+    // @ts-ignore
+    if (mcpPaymentRequired(req.auth, res)) {
+      return;
+    }
     // @ts-ignore
     if (await rateLimited(req.auth, res)) {
       return;
@@ -638,6 +651,10 @@ export const startMcp = async (app: INestApplication) => {
       return;
     }
 
+    // @ts-ignore
+    if (mcpPaymentRequired(req.auth, res)) {
+      return;
+    }
     // @ts-ignore
     if (await rateLimited(req.auth, res)) {
       return;

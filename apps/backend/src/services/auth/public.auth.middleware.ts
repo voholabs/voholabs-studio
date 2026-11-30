@@ -5,6 +5,13 @@ import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/o
 import { OAuthService } from '@gitroom/nestjs-libraries/database/prisma/oauth/oauth.service';
 import { HttpForbiddenException } from '@gitroom/nestjs-libraries/services/exception.filter';
 import { setSentryUserContext } from '@gitroom/nestjs-libraries/sentry/initialize.sentry';
+import {
+  AccessOrganization,
+  canUseApp,
+  paywallEnabled,
+  paywallMessage,
+  paywallPath,
+} from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 
 @Injectable()
 export class PublicAuthMiddleware implements NestMiddleware {
@@ -28,7 +35,7 @@ export class PublicAuthMiddleware implements NestMiddleware {
       return;
     }
     try {
-      let org: Organization & { subscription?: unknown };
+      let org: Organization & AccessOrganization;
       const isOAuthApp = auth.startsWith('pos_');
 
       // @ts-ignore
@@ -57,8 +64,19 @@ export class PublicAuthMiddleware implements NestMiddleware {
         }
       }
 
-      // No subscription check here: the free plan keeps the scheduling API.
-      // The paid routes (the brief) carry their own policy.
+      // With the paywall on, a workspace without a plan gets "payment
+      // required" on every route. The paid routes (the brief) carry their own
+      // policy on top. An organization override below is the super admin API
+      // acting as another workspace, which is not held to that workspace's
+      // plan, the same as impersonating it in the app.
+      if (paywallEnabled() && !canUseApp(org)) {
+        res.status(HttpStatus.PAYMENT_REQUIRED).json({
+          msg: paywallMessage(),
+          url: `${process.env.FRONTEND_URL}${paywallPath}`,
+        });
+        return;
+      }
+
       this.setOrg(req, org);
       const includeDeleted =
         (req.headers['x-postiz-include-deleted'] as string)?.trim() === 'true';

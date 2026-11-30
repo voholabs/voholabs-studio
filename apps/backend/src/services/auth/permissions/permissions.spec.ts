@@ -158,3 +158,93 @@ describe('PermissionsService FLOWS section', () => {
     expect((await flows(expired, ['skills', 'brief'])).open).toBe(false);
   });
 });
+
+describe('PermissionsService on the scheduler tiers', () => {
+  const OLD_ENV = process.env;
+  afterEach(() => {
+    process.env = OLD_ENV;
+  });
+
+  const future = new Date(Date.now() + 86400000).toISOString();
+  const createdAt = new Date(Date.now() - 3 * 86400000);
+  const trial = {
+    id: 's1',
+    subscriptionTier: 'TRIAL',
+    totalChannels: 10,
+    cancelAt: future,
+    deletedAt: null as Date | null,
+    createdAt,
+  };
+  const base = { ...trial, subscriptionTier: 'BASE', totalChannels: 1000000 };
+
+  const check = async (
+    subscription: any,
+    section: Sections,
+    { channels = 0, posts = 0, plus = false } = {}
+  ) => {
+    const hasPlus = jest.fn(async () => plus);
+    const ability = await new PermissionsService(
+      {
+        getSubscriptionByOrganizationId: jest.fn(async () => subscription),
+        getSubscription: jest.fn(async () => subscription),
+      } as any,
+      { countPostsFromDay: jest.fn(async () => posts) } as any,
+      {
+        getIntegrationsList: jest.fn(async () =>
+          Array.from({ length: channels }, () => ({ refreshNeeded: false }))
+        ),
+      } as any,
+      {} as any,
+      { unlocks: jest.fn(async () => false), hasPlus } as any
+    ).check('org', new Date(), 'ADMIN', [
+      [AuthorizationActions.Create, section],
+    ]);
+    return {
+      can: ability.can(AuthorizationActions.Create, section),
+      hasPlus,
+    };
+  };
+
+  for (const stripe of [false, true]) {
+    describe(stripe ? 'with Stripe' : 'without Stripe', () => {
+      beforeEach(() => {
+        process.env = { ...OLD_ENV };
+        if (stripe) {
+          process.env.STRIPE_PUBLISHABLE_KEY = 'pk_test';
+        } else {
+          delete process.env.STRIPE_PUBLISHABLE_KEY;
+        }
+        delete process.env.STRIPE_SECRET_KEY;
+      });
+
+      it('holds a trial to 10 accounts', async () => {
+        expect((await check(trial, Sections.CHANNEL, { channels: 9 })).can).toBe(true);
+        expect((await check(trial, Sections.CHANNEL, { channels: 10 })).can).toBe(false);
+      });
+
+      it('holds a trial to 100 posts a month', async () => {
+        expect((await check(trial, Sections.POSTS_PER_MONTH, { posts: 99 })).can).toBe(true);
+        expect((await check(trial, Sections.POSTS_PER_MONTH, { posts: 100 })).can).toBe(false);
+      });
+
+      it('lifts both caps for a trial with Plus', async () => {
+        expect(
+          (await check(trial, Sections.CHANNEL, { channels: 10, plus: true })).can
+        ).toBe(true);
+        expect(
+          (await check(trial, Sections.POSTS_PER_MONTH, { posts: 100, plus: true })).can
+        ).toBe(true);
+      });
+
+      it('takes the quota path for the base plan, without the trial caps', async () => {
+        const channels = await check(base, Sections.CHANNEL, { channels: 50 });
+        expect(channels.can).toBe(true);
+        expect(channels.hasPlus).not.toHaveBeenCalled();
+        expect((await check(base, Sections.POSTS_PER_MONTH, { posts: 5000 })).can).toBe(true);
+        // The scheduler, not the legacy plan: AI is not lifted.
+        expect((await check(base, Sections.AI)).can).toBe(false);
+        expect((await check(trial, Sections.AI)).can).toBe(false);
+      });
+    });
+  }
+});

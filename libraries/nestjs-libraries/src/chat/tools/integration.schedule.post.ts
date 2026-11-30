@@ -11,6 +11,7 @@ import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import {
   attachmentUrl,
   hostExternalAttachments,
+  trialPostCapRefusal,
   withPostLinks,
 } from '@gitroom/nestjs-libraries/chat/tools/post.write.shared';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
@@ -430,9 +431,12 @@ If validation fails, the result contains output.errors describing what to fix; t
               'MCP'
             );
           } catch (err) {
-            // A channel Plus has not opened yet (or credits are short): the
-            // agent gets the reason and the link, not a raw tool failure.
-            const refusal = walletRefusal(err) || rateLimitRefusal(err);
+            // A channel Plus has not opened yet (or credits are short), or a
+            // cap is reached: the agent gets the reason, not a raw tool failure.
+            const refusal =
+              walletRefusal(err) ||
+              rateLimitRefusal(err) ||
+              trialPostCapRefusal(err);
             if (!refusal) {
               throw err;
             }

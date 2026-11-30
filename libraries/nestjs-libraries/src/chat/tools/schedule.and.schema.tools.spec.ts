@@ -127,4 +127,18 @@ describe('integrationSchedulePostTool', () => {
     expect(item.cost).toBe(walletShared.toCredits(3225));
     expect(item.costWhenScheduled).toBeUndefined();
   });
+  it('answers the trial monthly post cap with a plain refusal', async () => {
+    const { tool, createPost } = build();
+    createPost.mockRejectedValueOnce({
+      getStatus: () => 402,
+      getResponse: () => ({ section: 'posts_per_month', action: 'create' }),
+    });
+    const result = await tool.execute(
+      { socialPost: [post('schedule')] },
+      context()
+    );
+    expect(result.output.errors).toBe(
+      'The trial allows 100 posts a month and this workspace has reached it. The limit lifts when the trial ends and the plan starts.'
+    );
+  });
 });

@@ -55,7 +55,7 @@ const OAuthConnectNotice: FC = () => {
         Connecting {name} to Voholabs Studio
       </div>
       <div className="text-[14px] text-gray-400">
-        Sign in or create a free account. Next, you choose which workspace{' '}
+        Sign in or create an account. Next, you choose which workspace{' '}
         {name} can use, and you go back to{' '}
         {data?.app?.redirectHost || 'the app'}.
       </div>

@@ -35,7 +35,7 @@ export const OnboardingTeachHeading: FC = () => {
       <div className="text-[14px] text-textItemBlur">
         {t(
           'onboarding_teach_sub',
-          "Your agent learns what you sell, who you're for and how you sound, so every post sounds like you. It does the work; you just confirm. Free, about 5 minutes."
+          "Your agent learns what you sell, who you're for and how you sound, so every post sounds like you. It does the work; you just confirm. Included in your plan, about 5 minutes."
         )}
       </div>
     </div>

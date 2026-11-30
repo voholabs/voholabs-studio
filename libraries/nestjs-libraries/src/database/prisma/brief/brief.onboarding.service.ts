@@ -140,7 +140,7 @@ export class BriefOnboardingService {
       !(await this._wallet.unlocks(organizationId, 'brief'))
     ) {
       throw plusRequired(
-        'The guided brief onboarding is included with Plus. Your connected agent can fill the brief for free.'
+        'The guided brief onboarding is included with Plus. Your connected agent can fill the brief at no extra cost.'
       );
     }
     await this.closeStale(organizationId);

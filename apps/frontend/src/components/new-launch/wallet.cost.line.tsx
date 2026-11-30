@@ -227,7 +227,12 @@ export const WalletCostLine: FC<{
           });
     })
     .filter(Boolean)
-    .concat(t('wallet_other_channels_free', 'Other channels are free.'))
+    .concat(
+      t(
+        'wallet_other_channels_free',
+        'Other channels are included in your plan.'
+      )
+    )
     .join(' ');
   const perUnit = wallet?.topUp?.creditsPerUnit;
   // autoAmount is money (smallest currency unit); the balance is credits.

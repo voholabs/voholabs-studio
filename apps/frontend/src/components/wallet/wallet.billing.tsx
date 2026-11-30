@@ -252,7 +252,7 @@ const BalanceCard: FC<{
           <span className={PILL_TEAL}>{t('wallet_payg', 'Pay-as-you-go')}</span>
         ) : (
           <span className={PILL_MUTED}>
-            {t('wallet_free_plan', 'Free plan')}
+            {t('wallet_free_plan', 'Studio plan')}
           </span>
         )}
       </div>
@@ -306,7 +306,7 @@ const BalanceCard: FC<{
         <div className="text-[14px] leading-[1.55] text-newTextColor/80">
           {t(
             'wallet_free_explainer',
-            'Credits pay for pay-per-use features. Everything free stays free.'
+            'Credits pay for pay-per-use features. Everything in your plan stays included.'
           )}
         </div>
       )}

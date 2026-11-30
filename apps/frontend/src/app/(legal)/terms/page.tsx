@@ -10,7 +10,7 @@ import {
 export const metadata: Metadata = {
   title: 'Voholabs Studio Terms of Service',
   description:
-    'The terms governing use of Voholabs Studio, the free, community hosted social media scheduling tool. Provided as is, for business use.',
+    'The terms governing use of Voholabs Studio, the community hosted social media scheduling tool. A paid subscription with a 7-day free trial, provided as is, for business use.',
   alternates: { canonical: '/terms' },
 };
 
@@ -40,7 +40,7 @@ export default function TermsPage() {
   return (
     <LegalPage
       title="Voholabs Studio Terms of Service"
-      updated="25 October 2026"
+      updated="30 November 2026"
       intro={
         <>
           These terms are the agreement between you and us for Voholabs Studio,
@@ -49,8 +49,7 @@ export default function TermsPage() {
           through the API, a webhook, an MCP connection or an AI assistant, you
           agree to them. You confirm that by ticking the box when you sign up,
           and we keep a record of the version you agreed to, when, and from
-          which IP address.
-          If you use the service for a company or other
+          which IP address. If you use the service for a company or other
           organisation, you agree to them on its behalf and confirm you are
           allowed to do so. If you do not agree, do not use the service.
         </>
@@ -61,8 +60,18 @@ export default function TermsPage() {
         title="The short version"
         items={[
           <>
-            The scheduler is free. It is provided as is, and you use it entirely
-            at your own risk.
+            Studio is a paid subscription, billed monthly or yearly until you
+            cancel. A new workspace starts with a 7-day free trial, which needs
+            a card. Cancel before the trial ends and nothing is charged.
+          </>,
+          <>
+            Without an active subscription a workspace stops: the app, the API
+            and the MCP connection answer that payment is required, and posts
+            that come due fail. Nothing is deleted.
+          </>,
+          <>
+            The service is provided as is, and you use it entirely at your own
+            risk.
           </>,
           <>
             We are not liable to you for anything that happens because you used
@@ -96,15 +105,15 @@ export default function TermsPage() {
             commitment, and we fix things at our own pace.
           </>,
           <>
-            The free plan, its features and its limits, including the 2 GB media
-            cap, can change or end at any time. Keep your own copies of your
-            content.
+            The service, its features and its limits, including the 2 GB media
+            cap, can change at any time. Keep your own copies of your content.
           </>,
           <>Studio is for businesses and professionals, not for consumers.</>,
           <>
-            If you need a provider that accepts liability or promises a service
-            level, use a paid service that sells one, and insure your business.
-            Studio is free because it carries none of that.
+            The subscription pays for use of the service as it is. It does not
+            buy a service level, an uptime commitment, a support commitment or
+            any acceptance of liability beyond section 14. If you need those,
+            use a service that sells them, and insure your business.
           </>,
         ]}
       >
@@ -117,9 +126,9 @@ export default function TermsPage() {
           Voholabs Studio is provided by Voholabs Ltd, a company registered in
           England and Wales with company number 17214002, whose registered
           office is at 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ,
-          United Kingdom. In these terms &quot;we&quot;, &quot;us&quot;
-          and &quot;Voholabs&quot; mean that company. You can contact us at{' '}
-          <Mail />.
+          United Kingdom. In these terms &quot;we&quot;, &quot;us&quot; and
+          &quot;Voholabs&quot; mean that company. You can contact us at <Mail />
+          .
         </p>
       </LegalSection>
 
@@ -128,8 +137,8 @@ export default function TermsPage() {
           Voholabs Studio is offered only to businesses and professionals. By
           using it you confirm that you are using it wholly or mainly for
           purposes relating to your trade, business, craft or profession, and
-          not as a consumer. We offer the service free, and on these terms,
-          because you give us that confirmation.
+          not as a consumer. We offer the service on these terms because you
+          give us that confirmation.
         </p>
         <p>
           You must be at least 18 years old, or the minimum age required by the
@@ -150,7 +159,10 @@ export default function TermsPage() {
         </p>
       </LegalSection>
 
-      <LegalSection id="free-plan" title="3. The service and the free plan">
+      <LegalSection
+        id="subscription"
+        title="3. The service and your subscription"
+      >
         <p>
           Voholabs Studio lets you connect social media accounts, compose posts,
           schedule them to publish at chosen times, manage a shared media
@@ -159,18 +171,113 @@ export default function TermsPage() {
           the service.
         </p>
         <p>
-          Scheduling is free. The free plan has no set limit on connected
-          channels, no monthly limit on posts beyond the daily cap per account
-          in section 9, and includes the calendar, team members,
-          up to 30 webhooks, the public API and the MCP connection for AI
-          assistants. We do not ask for a card. In return we ask every new
-          account a few questions, and we may contact you about Voholabs
-          services, as the{' '}
+          Studio is a paid service. A workspace (also called an organisation)
+          can use it while it has an active subscription to the Studio plan, an
+          active Plus subscription, or an active Apex plan that includes Studio
+          (section 4). The Studio plan includes the calendar, team members, up
+          to 30 webhooks, the public API and the MCP connection for AI
+          assistants. It has no set limit on connected channels and no monthly
+          limit on posts beyond the daily cap per account in section 9, except
+          during the free trial described below. We ask every new account a few
+          questions, and we may contact you about Voholabs services, as the{' '}
           <a className="underline" href="/privacy">
             Privacy Policy
           </a>{' '}
           explains.
         </p>
+        <p>Your subscription works as follows.</p>
+        <LegalList
+          items={[
+            <>
+              <strong>Price and payment.</strong> The Studio plan is billed
+              monthly or yearly, as you choose, at the price shown on the{' '}
+              <a className="underline" href="/pricing">
+                pricing page
+              </a>{' '}
+              and at checkout before you subscribe. Payment is taken by card
+              through Stripe.
+            </>,
+            <>
+              <strong>Free trial.</strong> A new workspace starts with a 7-day
+              free trial of the Studio plan. A card is needed to start it. If
+              you cancel during the 7 days, nothing is charged, and the
+              workspace can be used until the end of the trial. If you do not
+              cancel, the subscription starts when the trial ends and the first
+              payment is taken then. During the trial a workspace can connect at
+              most 10 accounts and schedule at most 100 posts a month. Each
+              workspace gets one trial; a workspace that subscribes again does
+              not get another.
+            </>,
+            <>
+              <strong>Automatic renewal.</strong> The subscription renews
+              automatically at the end of each month or year, and your card is
+              charged at the start of each new period, until you cancel.
+            </>,
+            <>
+              <strong>Cancelling.</strong> You can cancel at any time from the
+              settings of your workspace. Cancelling takes effect at the end of
+              the trial or of the period already paid for, and you can use the
+              workspace until then. Payments already made are not refunded, in
+              whole or in part, except where the law requires otherwise.
+            </>,
+            <>
+              <strong>Failed payments.</strong> If a payment is declined, the
+              workspace stops straight away. There is no period of grace. The
+              card may be tried again over the following days. If a later
+              attempt succeeds, or you update the card and the payment goes
+              through, the workspace is back at once. If every attempt fails,
+              the subscription ends.
+            </>,
+            <>
+              <strong>A workspace without a subscription stops.</strong> When a
+              workspace has no active subscription, the app, the public API and
+              the MCP connection answer that payment is required, apart from
+              what is needed to subscribe, update a card, manage Plus, switch
+              workspace, close the account or sign out. Nothing is deleted:
+              channels, posts, media, the brief and settings stay. Posts that
+              come due while the workspace has no subscription fail. They show
+              as failed in the calendar, are not sent later, and can be
+              rescheduled after you subscribe. Posts scheduled for a date after
+              the workspace has an active subscription again go out as planned.
+              Section 11 still applies to the account.
+            </>,
+            <>
+              <strong>One card, one account.</strong> A card can pay for the
+              Studio plan of one workspace only. This applies even when several
+              workspaces belong to the same person or business. A card that
+              pays, or has paid, for another workspace is refused; a
+              subscription started with it is cancelled and any payment taken
+              for it is refunded.
+            </>,
+            <>
+              <strong>Plus includes Studio.</strong> A workspace with an active
+              Plus subscription (section 4) can use Studio without a Studio plan
+              subscription.
+            </>,
+            <>
+              <strong>Accounts opened before the Studio plan.</strong>{' '}
+              Workspaces that existed before the Studio plan was introduced can
+              use Studio without a subscription until 1 January 2027. From that
+              date they need an active subscription like any other workspace. No
+              card is needed before that date, and they do not get a free trial
+              when it comes.
+            </>,
+            <>
+              <strong>Price changes.</strong> We may change the price of the
+              Studio plan. We will email the account holder at least 30 days
+              before a new price applies to an existing subscription; it then
+              applies from the first renewal after that notice period. If you do
+              not accept it, cancel before that renewal.
+            </>,
+            <>
+              <strong>Your rights.</strong> Nothing in this section affects any
+              right that the law gives you and does not allow to be excluded,
+              including the rights in section 2 if the law treats you as a
+              consumer.
+            </>,
+          ]}
+        />
+        <p>The service is provided on these conditions.</p>
         <LegalList
           items={[
             <>
@@ -180,11 +287,11 @@ export default function TermsPage() {
             </>,
             <>
               <strong>Fair use.</strong> &quot;No set limit&quot; means we do
-              not count your channels, and we do not count your posts beyond
-              the daily cap per account. It does not mean unlimited load.
-              We apply rate limits to the API and the MCP connection, each
-              social network applies its own posting limits, and we may restrict
-              an account whose usage degrades the service for others.
+              not count your channels, and we do not count your posts beyond the
+              daily cap per account. It does not mean unlimited load. We apply
+              rate limits to the API and the MCP connection, each social network
+              applies its own posting limits, and we may restrict an account
+              whose usage degrades the service for others.
             </>,
             <>
               <strong>Networks.</strong> Which social networks can be connected
@@ -192,19 +299,20 @@ export default function TermsPage() {
               without notice.
             </>,
             <>
-              <strong>Community hosted.</strong> The free plan comes with no
+              <strong>Community hosted.</strong> The service comes with no
               service level, no uptime commitment, no backup commitment and no
               support commitment. We fix problems at our own pace. You can
               report a problem by email or on the public repository, but we do
               not promise a reply or a fix by any particular time, or at all.
             </>,
             <>
-              <strong>It can change or end.</strong> We may change, limit,
-              suspend or withdraw the free plan, or any feature or limit in it,
-              at any time and for any reason. If we withdraw the plan altogether
-              we will try to give account holders 30 days&apos; notice by email
-              so you can copy your content out first, but we do not promise to,
-              and we are not liable if we cannot.
+              <strong>It can change.</strong> We may change, limit, suspend or
+              withdraw any feature or limit of the service at any time and for
+              any reason. If we withdraw the service altogether we will try to
+              give account holders 30 days&apos; notice by email so you can copy
+              your content out first, but we do not promise to, and we are not
+              liable if we cannot. Subscriptions end when the service is
+              withdrawn, and no further payments are taken.
             </>,
             <>
               <strong>Keep your own copies.</strong> Studio is not a backup or
@@ -218,37 +326,49 @@ export default function TermsPage() {
       <LegalSection id="paid" title="4. Paid features, wallet credits and Apex">
         <p>
           AI features (writing, image and video generation and the agent) are
-          not part of the free plan. They are available only as part of Apex,
+          not part of the Studio plan. They are available only as part of Apex,
           the managed content service we sell at voholabs.com. Some other
-          features are paid from a prepaid wallet of credits, described below.
+          features are paid from a prepaid wallet of credits, or included with
+          Plus, described below.
+        </p>
+        <p>
+          <strong>Plus.</strong> Plus is a monthly or yearly subscription bought
+          in Studio. It adds plan credits each period and features such as
+          posting to X and research data, and it includes use of Studio, so a
+          workspace with an active Plus subscription does not need the Studio
+          plan. Plus renews automatically until you cancel; cancelling takes
+          effect at the end of the period already paid for. Its price is shown
+          in Studio before you subscribe. When Plus ends, the workspace can use
+          Studio only while it has another active subscription or plan under
+          section 3.
         </p>
         <p>
           <strong>Wallet credits.</strong> Some features, such as posting to
-          certain channels, storage above the free allowance, the brief
-          onboarding and skills, are paid from a prepaid wallet. You buy
-          credits by card through Stripe. The price of each paid action is
-          shown in Studio on the Prices page. We may change prices; a change
-          applies only to use after it.
+          certain channels, storage above the included allowance, the brief
+          onboarding and skills, are paid from a prepaid wallet. You buy credits
+          by card through Stripe. The price of each paid action is shown in
+          Studio on the Prices page. We may change prices; a change applies only
+          to use after it.
         </p>
         <LegalList
           items={[
             <>
-              <strong>Credits are never refunded.</strong> Credits are
-              prepaid and non-refundable, in whole or in part, for any reason,
-              including if you stop using Studio, close your account, your
-              account is suspended or ended, or a feature or price changes,
-              except where the law requires otherwise.
+              <strong>Credits are never refunded.</strong> Credits are prepaid
+              and non-refundable, in whole or in part, for any reason, including
+              if you stop using Studio, close your account, your account is
+              suspended or ended, or a feature or price changes, except where
+              the law requires otherwise.
             </>,
             <>
-              <strong>Credits expire after a year without activity.</strong>{' '}
-              If there is no activity in your wallet for 12 months in a row (no
-              top-up and no credits spent), the remaining balance expires and
-              is removed.
+              <strong>Credits expire after a year without activity.</strong> If
+              there is no activity in your wallet for 12 months in a row (no
+              top-up and no credits spent), the remaining balance expires and is
+              removed.
             </>,
             <>
-              <strong>Credits have no cash value.</strong> They can only be
-              used in Studio, by the organisation that bought them, and cannot
-              be sold or transferred.
+              <strong>Credits have no cash value.</strong> They can only be used
+              in Studio, by the organisation that bought them, and cannot be
+              sold or transferred.
             </>,
             <>
               <strong>Usage already used is still owed.</strong> Some usage,
@@ -278,7 +398,8 @@ export default function TermsPage() {
           <Ext href="https://voholabs.com/refund-policy">Refund Policy</Ext>,
           not by this page. These Studio terms continue to govern your use of
           Voholabs Studio itself. If an Apex subscription ends, your Studio
-          organisation returns to the free plan and its limits, including the 2
+          workspace can use Studio only while it has another active subscription
+          or plan under section 3, with that plan&apos;s limits, including the 2
           GB storage cap.
         </p>
         <p>
@@ -504,8 +625,7 @@ export default function TermsPage() {
               account, on any plan. A post over that cap is refused when it is
               scheduled, whether from the app, the API, the CLI or an AI
               assistant, and the cap cannot be raised by connecting the same
-              account again or spreading the same content over several
-              accounts;
+              account again or spreading the same content over several accounts;
             </>,
             <>
               get around a platform&apos;s rules, rate limits, automation
@@ -699,8 +819,8 @@ export default function TermsPage() {
           theft, loss, alteration or misuse of, your Studio account, your
           connected social accounts and pages, your passwords, API keys and
           access tokens, your content, your media or your data, whether that
-          happens through an attack on the service, a failure of our security,
-          a mistake by us, a provider we rely on, or anything on your side.
+          happens through an attack on the service, a failure of our security, a
+          mistake by us, a provider we rely on, or anything on your side.
         </p>
         <p>
           <strong>14.4 Your social accounts and other platforms.</strong> We are
@@ -731,9 +851,10 @@ export default function TermsPage() {
           <strong>14.7 Availability and data.</strong> We are not liable for any
           loss arising from the service being unavailable, slow, changed,
           limited or withdrawn, from uploads being refused at the storage cap,
-          from an account being suspended or closed under section 11, or from
-          the loss, corruption or deletion of content or data held in the
-          service.
+          from a workspace stopping, or posts failing, because it has no active
+          subscription, from an account being suspended or closed under section
+          11, or from the loss, corruption or deletion of content or data held
+          in the service.
         </p>
         <p>
           <strong>14.8 Types of loss.</strong> We are not liable, whether the
@@ -773,17 +894,18 @@ export default function TermsPage() {
           finds one of them unenforceable, the others continue to apply.
         </p>
         <p>
-          <strong>14.13 Why this is fair.</strong> We charge nothing for the
-          service, and we could not offer it on that basis if we carried the
-          risks of your business. You are told this plainly on the sign-up
-          screen, before you can create an account, and in the summary at the
-          top of these terms. Most of these risks are in your hands: you can
-          check that posts went out, keep copies of your content, control who
-          and what has access to your workspace and your social accounts, revoke
-          our access at the platform at any time, use two-factor authentication,
-          and insure your business. If you need service levels, support or
-          contractual remedies, paid services offer them and you are free to use
-          one. You accept that this section is reasonable on that basis.
+          <strong>14.13 Why this is fair.</strong> The service is offered to
+          businesses at a low, fixed price, and we could not offer it at that
+          price if we carried the risks of your business. You are told this
+          plainly on the sign-up screen, before you can create an account, and
+          in the summary at the top of these terms. Most of these risks are in
+          your hands: you can check that posts went out, keep copies of your
+          content, control who and what has access to your workspace and your
+          social accounts, revoke our access at the platform at any time, use
+          two-factor authentication, and insure your business. If you need
+          service levels, support or contractual remedies beyond these terms,
+          services that sell them exist and you are free to use one. You accept
+          that this section is reasonable on that basis.
         </p>
       </LegalSection>
 
@@ -958,9 +1080,9 @@ export default function TermsPage() {
       <LegalSection id="contact" title="21. Contact">
         <p>
           Voholabs Ltd, 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ,
-          United Kingdom. Email: <Mail />. For
-          takedown requests use the subject <em>Takedown</em>. For account
-          deletion use the subject <em>Delete my account</em>.
+          United Kingdom. Email: <Mail />. For takedown requests use the subject{' '}
+          <em>Takedown</em>. For account deletion use the subject{' '}
+          <em>Delete my account</em>.
         </p>
       </LegalSection>
     </LegalPage>

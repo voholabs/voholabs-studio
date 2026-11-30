@@ -207,10 +207,10 @@ export const freeChannelsRow = (
         })
       : t('wallet_all_channels', 'All channels'),
     description: names.join(', '),
-    model: t('wallet_model_free', 'Free'),
+    model: t('wallet_model_free', 'Included'),
     free: true,
     allowance: t('wallet_allowance_unlimited', 'Unlimited use'),
-    price: t('wallet_price_free', 'Free'),
+    price: t('wallet_price_free', 'Included'),
     info: null,
   };
 };
@@ -274,7 +274,7 @@ export const PriceTable: FC<{ rows: Row[] }> = ({ rows }) => {
               {t('wallet_col_pricing', 'Pricing')}
             </th>
             <th className="text-start font-[500] px-[20px]">
-              {t('wallet_col_included', 'Included free')}
+              {t('wallet_col_included', 'Included')}
             </th>
             <th className="text-end font-[500] px-[20px] w-[200px]">
               {t('wallet_col_price', 'Price')}
@@ -426,7 +426,7 @@ export const PriceList: FC<{
         <span className="flex items-center gap-[14px] text-[12px] text-textItemBlur">
           <span className="flex items-center gap-[6px]">
             <span className={clsx('w-[8px] h-[8px] rounded-full', TEAL_BG)} />
-            {t('wallet_legend_free', 'Free')}
+            {t('wallet_legend_free', 'Included')}
           </span>
           <span className="flex items-center gap-[6px]">
             <span className="text-warm">

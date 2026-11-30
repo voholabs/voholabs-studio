@@ -386,7 +386,7 @@ const ChargesModal: FC<{ close: () => void }> = ({ close }) => {
       !(await deleteDialog(
         t(
           'cancel_subscription_confirm',
-          'This will immediately cancel the subscription. The user will be downgraded to the FREE plan. This cannot be undone.'
+          'This will immediately cancel the subscription. The workspace loses access to Studio unless it has another plan. This cannot be undone.'
         ),
         t('yes_cancel_subscription', 'Yes, cancel subscription'),
         t('cancel_subscription_title', 'Cancel Subscription?'),

@@ -1,7 +1,7 @@
 /**
  * The version of the Terms people agree to when they sign up.
  */
-export const CURRENT_TERMS_VERSION = '2026-10-25';
+export const CURRENT_TERMS_VERSION = '2026-11-30';
 
 // People agree once, with the box on the sign-up form, and nobody is asked
 // again: no screen in place of the app, and no request refused. The screen and

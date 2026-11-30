@@ -85,7 +85,7 @@ const NotAvailable: FC = () => {
       <div className="text-[14px] text-textItemBlur leading-[1.55]">
         {t(
           'plus_not_available',
-          'Plus is not available yet. Everything free stays free in the meantime.'
+          'Plus is not available yet. Everything in your plan stays included in the meantime.'
         )}
       </div>
     </div>

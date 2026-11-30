@@ -113,7 +113,7 @@ so "here is my new X post: <link>" can be scheduled before the X post exists.
 - The reference expands to a full URL, which counts toward character limits.
 
 WALLET CREDITS (pay-as-you-go workspaces):
-Some channels are paid per post from the workspace's wallet credits (walletPrices lists them; every other channel is free).
+Some channels are paid per post from the workspace's wallet credits (walletPrices lists them; every other channel is included in the plan).
 - A post on such a channel is paid when it is scheduled ("schedule" or "now"), each part of a thread separately. "cost" in the output is what was taken.
 - A draft costs nothing until it is put on the schedule; "costWhenScheduled" says what that will take.
 - When the credits (with auto top-up) fall short of a post, nothing is scheduled for it and the error carries the top-up link. A retry gives the same result until the credits are topped up.

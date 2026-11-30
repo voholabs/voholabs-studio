@@ -71,7 +71,7 @@ export const FlowsPricing: FC<{ flows: Flow[]; signedIn?: boolean }> = ({
                 </span>
               ) : (
                 <span className={PILL_TEAL}>
-                  {t('wallet_model_free', 'Free')}
+                  {t('wallet_model_free', 'Included')}
                 </span>
               )}
               <span className="ms-auto sm:w-[240px] text-end font-[600] whitespace-nowrap">
@@ -79,7 +79,7 @@ export const FlowsPricing: FC<{ flows: Flow[]; signedIn?: boolean }> = ({
                   <FlowCost flow={flow} short={true} />
                 ) : (
                   <span className={TEAL_TEXT}>
-                    {t('wallet_price_free', 'Free')}
+                    {t('wallet_price_free', 'Included')}
                   </span>
                 )}
               </span>

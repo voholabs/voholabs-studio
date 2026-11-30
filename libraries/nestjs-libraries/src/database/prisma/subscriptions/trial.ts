@@ -1,4 +1,6 @@
 import dayjs from 'dayjs';
+import type { Wallet } from '@prisma/client';
+import { plusIsActive } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.service';
 
 /**
  * Access / free trial.
@@ -18,6 +20,22 @@ import dayjs from 'dayjs';
  * when billing is not configured, blocked when it is. That keeps self hosted
  * installs working and makes a missed backfill fail open instead of locking
  * people out.
+ *
+ * Two tiers are the scheduler only, without the legacy paid features:
+ *
+ * - `TRIAL` -> a new workspace: before Checkout (row already expired) and while
+ *              its Stripe trial runs. Capped at `trialMaxChannels()` accounts
+ *              and `trialPostsPerMonth()` posts.
+ * - `BASE`  -> the base plan: paid through Stripe (`provider` is
+ *              `BASE_PROVIDER`), or a time limited window without a card.
+ *
+ * Two questions are asked of a workspace, and kept apart:
+ *
+ * - `canUseApp` -> may the workspace use the product at all (app, public API,
+ *                  MCP, publishing): an active row, or Plus active on the
+ *                  wallet. Only enforced when `paywallEnabled()`.
+ * - `hasAccess` -> does it have the legacy paid plan (AI without the wallet).
+ *                  Read from the row only, never from Plus.
  */
 // 0, the default, is no trial: a new organization starts on the free plan, and
 // the row signup writes is already expired. Set it to give new organizations
@@ -31,11 +49,26 @@ export const paywallUrl = () =>
 export const billingEnabled = () =>
   !!process.env.STRIPE_PUBLISHABLE_KEY || !!process.env.STRIPE_SECRET_KEY;
 
+// Whether a workspace that cannot use the app is turned away. Read from the
+// environment so it needs no database, and unsetting it is the kill switch.
+export const paywallEnabled = () => process.env.PAYWALL_ENFORCED === 'true';
+
+// Tiers that are the scheduler only, never the legacy paid plan.
+export const SCHEDULER_TIERS = ['TRIAL', 'BASE'];
+
+// The provider of a row that a base plan Stripe subscription drives. Set on the
+// first sync, so it also marks a workspace that has had its trial.
+export const BASE_PROVIDER = 'studio-stripe';
+
+// The trial caps live with the pricing table, which the frontend also loads.
+export { trialMaxChannels, trialPostsPerMonth } from './pricing';
+
 export interface AccessSubscription {
   deletedAt?: Date | string | null;
   cancelAt?: Date | string | null;
   subscriptionTier?: string;
   identifier?: string | null;
+  provider?: string | null;
 }
 
 /**
@@ -58,7 +91,20 @@ export const isPaidSubscription = (subscription?: AccessSubscription | null) =>
 
 export interface AccessOrganization {
   subscription?: AccessSubscription | null;
+  // The Plus fields of the wallet. A loader that leaves them out (or selects
+  // only the id) reads as no Plus, so a missed select can only close the app,
+  // never open it.
+  wallet?: Partial<PlusFields & Pick<Wallet, 'id'>> | null;
 }
+
+type PlusFields = Pick<
+  Wallet,
+  'plusSubscriptionId' | 'plusStatus' | 'plusPeriodEnd' | 'frozenAt'
+>;
+
+// `plusIsActive` reads a missing field as "not active".
+const plusActiveOn = (org?: AccessOrganization | null) =>
+  plusIsActive(org?.wallet as PlusFields | null | undefined);
 
 export const isActiveSubscription = (
   subscription?: AccessSubscription | null
@@ -67,11 +113,68 @@ export const isActiveSubscription = (
   !subscription.deletedAt &&
   (!subscription.cancelAt || dayjs(subscription.cancelAt).isAfter(dayjs()));
 
-// Paid features (AI, the brief), not the product itself: an organization
-// without access is on the free plan and keeps scheduling. Nothing may use this
-// to lock somebody out of the app, the public API, the MCP or publishing.
-export const hasAccess = (org?: AccessOrganization | null) =>
+// The row alone: active, or no row on an install without billing.
+const rowIsActive = (org?: AccessOrganization | null) =>
   org?.subscription ? isActiveSubscription(org.subscription) : !billingEnabled();
+
+// The product itself: the app, the public API, the MCP and publishing. Opened
+// by an active row or by Plus active on the wallet. A workspace without it sees
+// the paywall, once `paywallEnabled()`.
+export const canUseApp = (org?: AccessOrganization | null) =>
+  plusActiveOn(org) || rowIsActive(org);
+
+// The legacy paid plan (AI and the brief without the wallet), not the product
+// itself: a workspace without it keeps scheduling. TRIAL and BASE rows are the
+// scheduler only, so they never have it, and Plus never gives it. Nothing may
+// use this to lock somebody out of the app, the public API, the MCP or
+// publishing; that is `canUseApp`.
+export const hasAccess = (org?: AccessOrganization | null) =>
+  rowIsActive(org) &&
+  !SCHEDULER_TIERS.includes(org?.subscription?.subscriptionTier || '');
+
+// An active row in a Stripe trial of the base plan.
+export const isTrialSubscription = (subscription?: AccessSubscription | null) =>
+  isActiveSubscription(subscription) &&
+  subscription?.subscriptionTier === 'TRIAL';
+
+export type PlanState =
+  | 'included'
+  | 'plus'
+  | 'trial'
+  | 'paid'
+  | 'window'
+  | 'none';
+
+// What the workspace is on, as the plan page and settings show it, tested in
+// this order:
+// - included -> the legacy plan (whitelist, Apex), a BASE row without an end,
+//               or no row where that means everything
+// - plus     -> Plus is active on the wallet
+// - trial    -> a Stripe trial of the base plan
+// - paid     -> the base plan, paid through Stripe
+// - window   -> the base plan for a set time, without a card
+// - none     -> nothing active: the paywall
+export const planStateOf = (org?: AccessOrganization | null): PlanState => {
+  const subscription = org?.subscription;
+  if (
+    hasAccess(org) ||
+    (isActiveSubscription(subscription) &&
+      subscription?.subscriptionTier === 'BASE' &&
+      !subscription.cancelAt)
+  ) {
+    return 'included';
+  }
+  if (plusActiveOn(org)) {
+    return 'plus';
+  }
+  if (!isActiveSubscription(subscription)) {
+    return 'none';
+  }
+  if (subscription?.subscriptionTier === 'TRIAL') {
+    return 'trial';
+  }
+  return subscription?.provider === BASE_PROVIDER ? 'paid' : 'window';
+};
 
 // The plan whose limits apply. An active row names its own tier; without one
 // it is the free plan, or everything on an install with no billing and no row.
@@ -90,22 +193,27 @@ export const providerNeedsPaidPlan = (identifier?: string | null) =>
   );
 
 export const paidOnlyChannelMessage = () =>
-  'X is temporarily unavailable on the free plan.';
+  'X is temporarily unavailable on your plan.';
 
 export const paidFeatureMessage = (feature: string) =>
-  `${feature} is not part of the free plan. Upgrade at ${paywallUrl()} to use it.`;
+  `${feature} is not part of your plan. Upgrade at ${paywallUrl()} to use it.`;
 
 // When the free trial runs out. `null` means there is nothing to count down:
 // either the organization is whitelisted forever, or it is a paying customer,
 // whose expiry is just the end of the period they have paid for and moves
 // forward on every renewal. Counting that down reads as "your access is about
 // to end" to someone who is not going anywhere.
-// The same goes for a trial that is over: that is the free plan, which does not
-// end, and nobody on it is told about a trial they are not in.
+// The same goes for a trial that is over: nobody is told about a trial they are
+// not in.
+// A TRIAL row counts down while its Stripe trial runs. A BASE row never does:
+// its end is in `planStateOf`, not a trial. Other tiers keep the rule of a time
+// limited whitelist.
 export const trialEndsAt = (org?: AccessOrganization | null) =>
   org?.subscription &&
-  isActiveSubscription(org.subscription) &&
-  !isPaidSubscription(org.subscription)
+  (isTrialSubscription(org.subscription) ||
+    (isActiveSubscription(org.subscription) &&
+      !SCHEDULER_TIERS.includes(org.subscription.subscriptionTier || '') &&
+      !isPaidSubscription(org.subscription)))
     ? org.subscription.cancelAt || null
     : null;
 
@@ -121,4 +229,40 @@ export const newTrialCancelAt = () =>
   dayjs().add(trialPeriodDays(), 'day').toDate();
 
 export const trialExpiredMessage = () =>
-  `Your ${trialPeriodDays()}-day free trial has ended. Please contact sales to continue using the platform.`;
+  'Your workspace has no active plan. Choose a plan to carry on.';
+
+// The error a post gets when it comes due for a workspace without a plan.
+export const planEndedPostMessage = () =>
+  'Failed to post: this workspace has no active plan.';
+
+// The plan page a blocked workspace is sent to.
+export const paywallPath = '/trial-ended';
+
+// The answer of the public API and the MCP to a workspace without a plan.
+export const paywallMessage = () =>
+  `Your workspace has no active plan. Choose a plan at ${process.env.FRONTEND_URL}${paywallPath} to carry on.`;
+
+// What a session without a plan may still call: reading itself, switching
+// workspace, paying, fixing a card, cancelling Plus, deleting the account and
+// leaving. Matched like `termsOpenPaths`, by the end of the path. An entry of
+// `paywallOpenPrefixes` also opens every path under it.
+export const paywallOpenPrefixes = ['/base-plan'];
+
+export const paywallOpenPaths = [
+  '/user/self',
+  '/user/logout',
+  '/user/organizations',
+  '/user/change-org',
+  '/user/terms',
+  '/user/delete-account',
+  '/wallet',
+  '/wallet/plus',
+  '/wallet/plus/cancel',
+  '/wallet/plus/resume',
+  '/wallet/plus/billing',
+  ...paywallOpenPrefixes,
+];
+
+export const isPaywallOpenPath = (path: string) =>
+  paywallOpenPaths.some((open) => path.endsWith(open)) ||
+  paywallOpenPrefixes.some((open) => path.includes(`${open}/`));

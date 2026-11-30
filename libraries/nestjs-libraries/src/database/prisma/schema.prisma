@@ -432,6 +432,18 @@ model Subscription {
   @@index([deletedAt])
 }
 
+// A card that pays for a workspace's base plan, by Stripe's card fingerprint.
+// One card pays for one workspace. No foreign key to Organization, so the claim
+// stays after the workspace is deleted.
+model SubscriptionCard {
+  id             String   @id @default(uuid())
+  fingerprint    String   @unique
+  organizationId String
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId])
+}
+
 model Customer {
   id           String        @id @default(uuid())
   name         String
@@ -988,6 +1000,8 @@ enum SubscriptionTier {
   PRO
   TEAM
   ULTIMATE
+  TRIAL
+  BASE
 }
 
 enum Period {

@@ -1,3 +1,13 @@
+// The trial caps, read when the table loads. Defaults are 10 accounts and 100
+// posts a month. `trial.ts` exports them too.
+export const trialMaxChannels = () =>
+  process.env.TRIAL_MAX_CHANNELS ? Number(process.env.TRIAL_MAX_CHANNELS) : 10;
+
+export const trialPostsPerMonth = () =>
+  process.env.TRIAL_POSTS_PER_MONTH
+    ? Number(process.env.TRIAL_POSTS_PER_MONTH)
+    : 100;
+
 export interface PricingInnerInterface {
   current: string;
   month_price: number;
@@ -22,31 +32,33 @@ export interface PricingInnerInterface {
 export interface PricingInterface {
   [key: string]: PricingInnerInterface;
 }
+const freePlan: PricingInnerInterface = {
+  current: 'FREE',
+  month_price: 0,
+  year_price: 0,
+  // The free plan is the scheduler, without limits. What it leaves out is
+  // everything that costs money per use.
+  channel: 1000000,
+  image_generation_count: 0,
+  posts_per_month: 1000000,
+  team_members: true,
+  community_features: false,
+  featured_by_gitroom: false,
+  ai: false,
+  import_from_channels: false,
+  image_generator: false,
+  // The scheduling API and the MCP are part of the free plan.
+  public_api: true,
+  // Webhooks only. Auto post shares this counter but asks for AI as well.
+  webhooks: 30,
+  autoPost: false,
+  generate_videos: 0,
+  storage_mb: 2048,
+  clipping_minutes: 0,
+};
+
 export const pricing: PricingInterface = {
-  FREE: {
-    current: 'FREE',
-    month_price: 0,
-    year_price: 0,
-    // The free plan is the scheduler, without limits. What it leaves out is
-    // everything that costs money per use.
-    channel: 1000000,
-    image_generation_count: 0,
-    posts_per_month: 1000000,
-    team_members: true,
-    community_features: false,
-    featured_by_gitroom: false,
-    ai: false,
-    import_from_channels: false,
-    image_generator: false,
-    // The scheduling API and the MCP are part of the free plan.
-    public_api: true,
-    // Webhooks only. Auto post shares this counter but asks for AI as well.
-    webhooks: 30,
-    autoPost: false,
-    generate_videos: 0,
-    storage_mb: 2048,
-    clipping_minutes: 0,
-  },
+  FREE: freePlan,
   STANDARD: {
     current: 'STANDARD',
     month_price: 29,
@@ -126,6 +138,18 @@ export const pricing: PricingInterface = {
     generate_videos: 60,
     storage_mb: 102400,
     clipping_minutes: 600,
+  },
+  // The base plan: the free plan's scheduler, paid for.
+  BASE: {
+    ...freePlan,
+    current: 'BASE',
+  },
+  // The base plan while its Stripe trial runs, with the trial caps.
+  TRIAL: {
+    ...freePlan,
+    current: 'TRIAL',
+    channel: trialMaxChannels(),
+    posts_per_month: trialPostsPerMonth(),
   },
 };
 

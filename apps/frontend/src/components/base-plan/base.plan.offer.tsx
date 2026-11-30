@@ -2,6 +2,7 @@
 
 import React, { FC, useCallback, useState } from 'react';
 import clsx from 'clsx';
+import { useSWRConfig } from 'swr';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useWalletFormat } from '@gitroom/frontend/components/wallet/wallet.hooks';
 import {
@@ -10,7 +11,10 @@ import {
   Num,
   Spinner,
 } from '@gitroom/frontend/components/wallet/wallet.ui';
-import { useBasePlanActions } from '@gitroom/frontend/components/base-plan/base.plan.hooks';
+import {
+  BASE_PLAN_KEY,
+  useBasePlanActions,
+} from '@gitroom/frontend/components/base-plan/base.plan.hooks';
 import {
   BasePlanInterval,
   BasePlanOffer,
@@ -43,6 +47,9 @@ export const checkoutError = (
 // Monthly or yearly, then Stripe Checkout. With `trial` the button starts the
 // free days; with `firstChargeAt` (a free window) the card is added now and
 // the first payment is taken on that date; otherwise it is taken at Checkout.
+// A window's terms are read again right before Checkout: when the window has
+// come too close to its end to wait for it, the new terms are shown and the
+// button has to be pressed again.
 export const BasePlanOfferPicker: FC<{
   offer: BasePlanOffer;
   trial: boolean;
@@ -51,14 +58,30 @@ export const BasePlanOfferPicker: FC<{
   const t = useT();
   const f = useWalletFormat(offer.currency);
   const actions = useBasePlanActions();
+  const { mutate } = useSWRConfig();
   const [interval, setPicked] = useState<BasePlanInterval>('month');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [termsChanged, setTermsChanged] = useState(false);
   const saving = yearlySaving(offer);
 
   const start = useCallback(async () => {
     setBusy(true);
     setError('');
+    setTermsChanged(false);
+    if (firstChargeAt) {
+      const latest = await actions.plan();
+      if (
+        latest.ok &&
+        latest.body?.state &&
+        (latest.body.firstChargeAt || null) !== firstChargeAt
+      ) {
+        await mutate(BASE_PLAN_KEY, latest.body, { revalidate: false });
+        setBusy(false);
+        setTermsChanged(true);
+        return;
+      }
+    }
     const { ok, status, body } = await actions.checkout(interval);
     if (ok && body?.url) {
       window.location.href = body.url;
@@ -66,7 +89,7 @@ export const BasePlanOfferPicker: FC<{
     }
     setBusy(false);
     setError(checkoutError(t, status, body));
-  }, [actions, interval, t]);
+  }, [actions, firstChargeAt, interval, mutate, t]);
 
   const options: {
     key: BasePlanInterval;
@@ -205,6 +228,18 @@ export const BasePlanOfferPicker: FC<{
           )}
         </span>
       </div>
+
+      {termsChanged && (
+        <div
+          role="status"
+          className="rounded-[8px] bg-warmSoft text-warm px-[12px] py-[10px] text-[14px]"
+        >
+          {t(
+            'base_plan_terms_changed',
+            'The terms have changed. Check them and press the button again.'
+          )}
+        </div>
+      )}
 
       {!!error && (
         <div

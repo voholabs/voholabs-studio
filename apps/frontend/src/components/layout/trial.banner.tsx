@@ -35,7 +35,7 @@ export const TrialBanner: FC = () => {
         className={PILL}
         title={
           user?.plan?.windowSubscribed
-            ? t('base_plan_banner_window_card', 'Your card is saved')
+            ? t('base_plan_block_title', 'Your plan')
             : t('base_plan_banner_subscribe', 'Subscribe')
         }
       >

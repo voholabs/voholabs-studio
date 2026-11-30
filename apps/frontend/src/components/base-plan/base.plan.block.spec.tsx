@@ -40,10 +40,11 @@ const cancel = jest.fn();
 const resume = jest.fn();
 const portal = jest.fn();
 const checkout = jest.fn();
+const latestPlan = jest.fn();
 jest.mock('@gitroom/frontend/components/base-plan/base.plan.hooks', () => ({
   BASE_PLAN_KEY: 'base-plan',
   useBasePlan: () => ({ data: plan, error: undefined, mutate: jest.fn() }),
-  useBasePlanActions: () => ({ checkout, cancel, resume, portal }),
+  useBasePlanActions: () => ({ plan: latestPlan, checkout, cancel, resume, portal }),
 }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
@@ -180,6 +181,64 @@ describe('Plan block', () => {
     expect(screen.getByRole('button', { name: 'Subscribe' })).not.toBeNull();
   });
 
+  it('reads the terms again before Checkout and asks for a second press when they changed', async () => {
+    const WINDOW = {
+      ...base,
+      state: 'window',
+      endsAt: '2027-01-01T00:00:00.000Z',
+      windowSubscribed: false,
+      firstChargeAt: '2027-01-01T00:00:00.000Z',
+    };
+    plan = WINDOW;
+    latestPlan.mockReset();
+    checkout.mockReset();
+    latestPlan.mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: { ...WINDOW, firstChargeAt: null },
+    });
+    const { container, rerender } = render(<BasePlanBlock />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Subscribe' }));
+    });
+    expect(checkout).not.toHaveBeenCalled();
+    expect(swrMutate).toHaveBeenCalledWith(
+      'base-plan',
+      expect.objectContaining({ firstChargeAt: null }),
+      { revalidate: false }
+    );
+    expect(container.textContent).toMatch(/The terms have changed/);
+    // The cache now holds the new plan: the pay-today terms show.
+    plan = { ...WINDOW, firstChargeAt: null };
+    rerender(<BasePlanBlock />);
+    expect(container.textContent).toMatch(/You pay £9 today/);
+    checkout.mockResolvedValue({ ok: false, status: 400, body: { message: 'x' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Subscribe' }));
+    });
+    expect(checkout).toHaveBeenCalledWith('month');
+  });
+
+  it('opens Checkout at once when the window terms are unchanged', async () => {
+    plan = {
+      ...base,
+      state: 'window',
+      endsAt: '2027-01-01T00:00:00.000Z',
+      windowSubscribed: false,
+      firstChargeAt: '2027-01-01T00:00:00.000Z',
+    };
+    latestPlan.mockReset();
+    checkout.mockReset();
+    latestPlan.mockResolvedValue({ ok: true, status: 200, body: plan });
+    checkout.mockResolvedValue({ ok: false, status: 400, body: { message: 'x' } });
+    const { container } = render(<BasePlanBlock />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Subscribe' }));
+    });
+    expect(checkout).toHaveBeenCalledWith('month');
+    expect(container.textContent).not.toMatch(/The terms have changed/);
+  });
+
   it('shows the pay-today terms in the last days of a window', () => {
     plan = {
       ...base,
@@ -300,7 +359,7 @@ describe('Header notice', () => {
     render(<TrialBanner />);
     const link = screen.getByRole('link');
     expect(link.textContent).toBe('Free until Jan 1, 2027');
-    expect(link.getAttribute('title')).toBe('Your card is saved');
+    expect(link.getAttribute('title')).toBe('Your plan');
   });
 
   it('shows nothing for included, Plus, paid, none or unknown', () => {

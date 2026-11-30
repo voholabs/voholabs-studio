@@ -61,8 +61,9 @@ export const useBasePlanWorkspaces = () => {
   });
 };
 
-// Checkout (returns the Stripe URL), the browser's return from it, the
-// billing portal, cancel and resume. Each resolves with { ok, status, body }.
+// The plan read once more (the terms right before Checkout), Checkout
+// (returns the Stripe URL), the browser's return from it, the billing portal,
+// cancel and resume. Each resolves with { ok, status, body }.
 export const useBasePlanActions = () => {
   const fetch = useFetch();
   const call = useCallback(
@@ -78,6 +79,7 @@ export const useBasePlanActions = () => {
     [fetch]
   );
   return {
+    plan: useCallback(() => call('/base-plan'), [call]),
     checkout: useCallback(
       (interval: BasePlanInterval) =>
         call('/base-plan/checkout', {

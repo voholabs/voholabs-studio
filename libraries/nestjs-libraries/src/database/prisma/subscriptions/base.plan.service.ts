@@ -27,8 +27,8 @@ import { BasePlanRepository } from '@gitroom/nestjs-libraries/database/prisma/su
 // The base plan: the app itself, paid monthly or yearly through Stripe, with a
 // Stripe trial for a new workspace. It runs on the wallet's Stripe account
 // (same keys, same webhook endpoint) but on a Stripe customer of its own per
-// workspace (Organization.paymentId): Stripe keeps one currency per customer,
-// and the base plan's currency is not the wallet's. Every number comes from
+// workspace (Organization.baseCustomerId): Stripe keeps one currency per
+// customer, and the base plan's currency is not the wallet's. Every number comes from
 // BillingSetting (BASE); without them the base plan is not offered. The
 // Subscription row is what the access gate reads; this service writes it from
 // the Stripe subscription.
@@ -259,16 +259,8 @@ export class BasePlanService {
     email?: string,
     name?: string
   ) {
-    if (org.paymentId) {
-      if (!org.paymentId.startsWith('cus_')) {
-        await walletAlert(
-          `Org ${org.id} has a paymentId that is not a Stripe customer, so the base plan was not sold.`
-        );
-        throw new BasePlanUnavailableError(
-          'The plan cannot be bought for this workspace. Contact support.'
-        );
-      }
-      return org.paymentId;
+    if (org.baseCustomerId) {
+      return org.baseCustomerId;
     }
     // The key carries the details, so a retry gets the same customer back and
     // a call with other details is a new request.
@@ -288,7 +280,7 @@ export class BasePlanService {
       return customer.id;
     }
     // Another call kept its customer first: that one is the workspace's.
-    return (await this.organization(org.id)).paymentId || customer.id;
+    return (await this.organization(org.id)).baseCustomerId || customer.id;
   }
 
   // The base subscriptions of a customer at Stripe, newest first.
@@ -334,7 +326,7 @@ export class BasePlanService {
     let subscriptions: Stripe.Subscription[] = [];
     if (walletPaymentsEnabled()) {
       try {
-        subscriptions = await this.subscriptionsOf(org.paymentId);
+        subscriptions = await this.subscriptionsOf(org.baseCustomerId);
         const latest = subscriptions[0];
         if (
           latest &&
@@ -570,12 +562,12 @@ export class BasePlanService {
   // updating the card (Stripe then collects a failed payment again).
   async billingPortal(organizationId: string) {
     const org = await this.organization(organizationId);
-    if (!org.paymentId?.startsWith('cus_') || !recordedId(org)) {
+    if (!org.baseCustomerId?.startsWith('cus_') || !recordedId(org)) {
       throw new BasePlanUnavailableError(noPlanMessage());
     }
     const blocked = paywallEnabled() && !canUseApp(accessOf(org));
     const session = await this._billing.stripe.billingPortal.sessions.create({
-      customer: org.paymentId,
+      customer: org.baseCustomerId,
       return_url: `${process.env.FRONTEND_URL}${
         blocked ? paywallPath : '/settings'
       }`,
@@ -713,7 +705,7 @@ export class BasePlanService {
     const org = organizationId
       ? await this._repository.organization(organizationId)
       : null;
-    if (!org?.paymentId || org.paymentId !== idOf(subscription.customer)) {
+    if (!org?.baseCustomerId || org.baseCustomerId !== idOf(subscription.customer)) {
       await walletAlert(
         `Base subscription ${subscription.id} (org ${organizationId}) does not match the workspace's Stripe customer. Nothing was recorded.`
       );
@@ -817,7 +809,7 @@ export class BasePlanService {
     onRecord: boolean
   ): Promise<BasePlanRefusal | undefined> {
     const stripe = this._billing.stripe;
-    const customer = await stripe.customers.retrieve(org.paymentId!);
+    const customer = await stripe.customers.retrieve(org.baseCustomerId!);
     const customerCard =
       'deleted' in customer && customer.deleted
         ? undefined
@@ -1024,7 +1016,7 @@ export class BasePlanService {
     try {
       const claimed = new Set(await this._repository.cardsOf(org.id));
       const cards = await stripe.paymentMethods.list({
-        customer: org.paymentId!,
+        customer: org.baseCustomerId!,
         type: 'card',
         limit: 20,
       });
@@ -1035,7 +1027,7 @@ export class BasePlanService {
           claimed.has(m.card.fingerprint)
       )?.id;
       if (restored) {
-        await stripe.customers.update(org.paymentId!, {
+        await stripe.customers.update(org.baseCustomerId!, {
           invoice_settings: { default_payment_method: restored },
         });
         await stripe.subscriptions.update(subscription.id, {

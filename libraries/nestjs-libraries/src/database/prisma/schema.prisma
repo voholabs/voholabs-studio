@@ -14,6 +14,10 @@ model Organization {
   description         String?
   apiKey              String?
   paymentId           String?
+  // The Stripe customer of the base plan (BasePlanService), on the wallet's
+  // Stripe account and apart from the wallet's own customer. Only the base
+  // plan reads it.
+  baseCustomerId      String?              @unique
   streakSince         DateTime?
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt

@@ -10,7 +10,7 @@ const isUniqueViolation = (err: unknown) =>
 // access gate reads).
 const PLAN_ORGANIZATION_SELECT = {
   id: true,
-  paymentId: true,
+  baseCustomerId: true,
   subscription: {
     select: {
       subscriptionTier: true,
@@ -58,8 +58,8 @@ export class BasePlanRepository {
 
   // The workspace a base plan Stripe customer belongs to.
   organizationByCustomer(customerId: string) {
-    return this._organization.model.organization.findFirst({
-      where: { paymentId: customerId },
+    return this._organization.model.organization.findUnique({
+      where: { baseCustomerId: customerId },
       select: PLAN_ORGANIZATION_SELECT,
     });
   }
@@ -68,8 +68,8 @@ export class BasePlanRepository {
   // True when this call stored it.
   async setCustomer(organizationId: string, customerId: string) {
     const { count } = await this._organization.model.organization.updateMany({
-      where: { id: organizationId, paymentId: null },
-      data: { paymentId: customerId },
+      where: { id: organizationId, baseCustomerId: null },
+      data: { baseCustomerId: customerId },
     });
     return count > 0;
   }

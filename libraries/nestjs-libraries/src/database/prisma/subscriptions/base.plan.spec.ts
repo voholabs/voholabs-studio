@@ -90,13 +90,13 @@ const build = (
     settings?: Record<string, string>;
     row?: any;
     wallet?: any;
-    paymentId?: string | null;
+    baseCustomerId?: string | null;
     cards?: Record<string, string>;
   } = {}
 ) => {
   const org: any = {
     id: 'org-1',
-    paymentId: options.paymentId === undefined ? null : options.paymentId,
+    baseCustomerId: options.baseCustomerId === undefined ? null : options.baseCustomerId,
     subscription: options.row === undefined ? signupRow() : options.row,
     wallet: options.wallet || null,
   };
@@ -105,11 +105,11 @@ const build = (
   const repo = {
     organization: jest.fn(async (id: string) => (id === org.id ? copy() : null)),
     organizationByCustomer: jest.fn(async (id: string) =>
-      org.paymentId === id ? copy() : null
+      org.baseCustomerId === id ? copy() : null
     ),
     setCustomer: jest.fn(async (_id: string, customerId: string) => {
-      if (org.paymentId) return false;
-      org.paymentId = customerId;
+      if (org.baseCustomerId) return false;
+      org.baseCustomerId = customerId;
       return true;
     }),
     writeSubscription: jest.fn(async (_id: string, data: any) => {
@@ -287,7 +287,7 @@ describe('createCheckout', () => {
       }),
       expect.objectContaining({ idempotencyKey: expect.stringMatching(/^base-customer:org-1:/) })
     );
-    expect(org.paymentId).toBe('cus_b1');
+    expect(org.baseCustomerId).toBe('cus_b1');
     const params = (stripe.checkout.sessions.create as jest.Mock).mock.calls[0][0];
     expect(params).toMatchObject({
       mode: 'subscription',
@@ -361,7 +361,7 @@ describe('createCheckout', () => {
   });
 
   it('gives no second trial once a base subscription existed', async () => {
-    const { service, stripe, stripeState } = build({ paymentId: 'cus_b1' });
+    const { service, stripe, stripeState } = build({ baseCustomerId: 'cus_b1' });
     stripeState.list = [subscription({ status: 'canceled' })];
     await checkout(service);
     const params = (stripe.checkout.sessions.create as jest.Mock).mock.calls[0][0];
@@ -369,7 +369,7 @@ describe('createCheckout', () => {
   });
 
   it('still gives the trial when the only earlier subscription was a refused card', async () => {
-    const { service, stripe, stripeState } = build({ paymentId: 'cus_b1' });
+    const { service, stripe, stripeState } = build({ baseCustomerId: 'cus_b1' });
     stripeState.list = [
       subscription({
         status: 'canceled',
@@ -421,7 +421,7 @@ describe('createCheckout', () => {
 
   it('refuses a second subscription while one is open, with a 409 error', async () => {
     const { service, stripeState } = build({
-      paymentId: 'cus_b1',
+      baseCustomerId: 'cus_b1',
       row: {
         ...signupRow(),
         provider: 'studio-stripe',
@@ -437,7 +437,7 @@ describe('createCheckout', () => {
 
   it('lets a workspace subscribe again once its subscription has ended, without a trial', async () => {
     const { service, stripe, stripeState } = build({
-      paymentId: 'cus_b1',
+      baseCustomerId: 'cus_b1',
       row: {
         ...signupRow(),
         provider: 'studio-stripe',
@@ -454,7 +454,7 @@ describe('createCheckout', () => {
 
 describe('syncSubscription', () => {
   it('records a running trial as TRIAL with the caps, until the trial ends plus the slack', async () => {
-    const { service, stripeState, org, cards } = build({ paymentId: 'cus_b1' });
+    const { service, stripeState, org, cards } = build({ baseCustomerId: 'cus_b1' });
     const sub = subscription();
     stripeState.sub = sub;
     expect(await service.syncSubscription('sub_1')).toEqual({});
@@ -470,7 +470,7 @@ describe('syncSubscription', () => {
   });
 
   it('records the paid plan as BASE without caps, until the period ends plus the slack', async () => {
-    const { service, stripeState, org } = build({ paymentId: 'cus_b1' });
+    const { service, stripeState, org } = build({ baseCustomerId: 'cus_b1' });
     await service.syncSubscription('sub_1');
     const end = sec(Date.now() + 30 * DAY);
     stripeState.sub = subscription({
@@ -497,7 +497,7 @@ describe('syncSubscription', () => {
   });
 
   it('records a yearly plan as YEARLY', async () => {
-    const { service, stripeState, org } = build({ paymentId: 'cus_b1' });
+    const { service, stripeState, org } = build({ baseCustomerId: 'cus_b1' });
     stripeState.sub = subscription({
       status: 'active',
       metadata: { ...BASE_META, interval: 'year' },
@@ -516,7 +516,7 @@ describe('syncSubscription', () => {
   });
 
   it('cancel during the trial keeps access to the trial end, then closes it', async () => {
-    const { service, stripe, stripeState, org } = build({ paymentId: 'cus_b1' });
+    const { service, stripe, stripeState, org } = build({ baseCustomerId: 'cus_b1' });
     const sub = subscription();
     stripeState.sub = sub;
     await service.syncSubscription('sub_1');
@@ -539,7 +539,7 @@ describe('syncSubscription', () => {
   });
 
   it('a declined card at the trial end closes the row at once; a paid retry opens it', async () => {
-    const { service, stripeState, org } = build({ paymentId: 'cus_b1' });
+    const { service, stripeState, org } = build({ baseCustomerId: 'cus_b1' });
     await service.syncSubscription('sub_1');
     stripeState.sub = subscription({ status: 'past_due' });
     await service.syncSubscription('sub_1');
@@ -568,7 +568,7 @@ describe('syncSubscription', () => {
   });
 
   it('a failed renewal closes a paid row at once, and never moves an end later', async () => {
-    const { service, stripeState, org } = build({ paymentId: 'cus_b1' });
+    const { service, stripeState, org } = build({ baseCustomerId: 'cus_b1' });
     stripeState.sub = subscription({ status: 'active' });
     await service.syncSubscription('sub_1');
     stripeState.sub = subscription({ status: 'past_due' });
@@ -583,7 +583,7 @@ describe('syncSubscription', () => {
 
   it('refuses a card claimed by another workspace on the trial path: cancelled, detached, nothing recorded', async () => {
     const { service, stripe, stripeState, org, repo } = build({
-      paymentId: 'cus_b1',
+      baseCustomerId: 'cus_b1',
       cards: { fp_a: 'org-2' },
     });
     const before = structuredClone(org.subscription);
@@ -608,7 +608,7 @@ describe('syncSubscription', () => {
 
   it('refuses a claimed card on the paid path and refunds the first payment in full', async () => {
     const { service, stripe, stripeState, repo } = build({
-      paymentId: 'cus_b1',
+      baseCustomerId: 'cus_b1',
       cards: { fp_a: 'org-2' },
       row: { ...signupRow(), subscriptionTier: 'BASE' },
     });
@@ -626,7 +626,7 @@ describe('syncSubscription', () => {
   });
 
   it('refuses a payment method without a card fingerprint', async () => {
-    const { service, stripe, stripeState, repo } = build({ paymentId: 'cus_b1' });
+    const { service, stripe, stripeState, repo } = build({ baseCustomerId: 'cus_b1' });
     stripeState.methods.pm_a = { id: 'pm_a', type: 'link', customer: 'cus_b1' };
     expect(await service.syncSubscription('sub_1')).toEqual({ refused: 'no_card' });
     expect(stripe.subscriptions.cancel).toHaveBeenCalledWith(
@@ -638,7 +638,7 @@ describe('syncSubscription', () => {
   });
 
   it('a card swapped in the portal to one that is taken is detached and the claimed card put back', async () => {
-    const { service, stripe, stripeState, org, wallet } = build({ paymentId: 'cus_b1' });
+    const { service, stripe, stripeState, org, wallet } = build({ baseCustomerId: 'cus_b1' });
     await service.syncSubscription('sub_1');
     stripeState.customerCard = 'pm_b';
     stripeState.sub = { ...stripeState.sub, default_payment_method: 'pm_b' };
@@ -665,7 +665,7 @@ describe('syncSubscription', () => {
   });
 
   it('a new card set in the portal that is free is claimed and pays for the subscription', async () => {
-    const { service, stripe, stripeState, cards } = build({ paymentId: 'cus_b1' });
+    const { service, stripe, stripeState, cards } = build({ baseCustomerId: 'cus_b1' });
     await service.syncSubscription('sub_1');
     stripeState.customerCard = 'pm_b';
     await service.syncSubscription('sub_1');
@@ -682,7 +682,7 @@ describe('syncSubscription', () => {
       { subscriptionTier: 'BASE', cancelAt: null },
     ]) {
       (walletAlert as jest.Mock).mockClear();
-      const { service, repo } = build({ paymentId: 'cus_b1', row: { ...signupRow(), ...row } });
+      const { service, repo } = build({ baseCustomerId: 'cus_b1', row: { ...signupRow(), ...row } });
       await service.syncSubscription('sub_1');
       expect(repo.writeSubscription).not.toHaveBeenCalled();
       // Stripe still charges for it, so a person is told.
@@ -692,7 +692,7 @@ describe('syncSubscription', () => {
 
   it('writes over an expired legacy row', async () => {
     const { service, org } = build({
-      paymentId: 'cus_b1',
+      baseCustomerId: 'cus_b1',
       row: { ...signupRow(), subscriptionTier: 'ULTIMATE', cancelAt: new Date(Date.now() - DAY) },
     });
     await service.syncSubscription('sub_1');
@@ -700,7 +700,7 @@ describe('syncSubscription', () => {
   });
 
   it('does not record a second subscription while the one on record is on', async () => {
-    const { service, stripeState, org } = build({ paymentId: 'cus_b1' });
+    const { service, stripeState, org } = build({ baseCustomerId: 'cus_b1' });
     await service.syncSubscription('sub_1');
     stripeState.sub = subscription({ id: 'sub_2' });
     await service.syncSubscription('sub_2');
@@ -709,7 +709,7 @@ describe('syncSubscription', () => {
   });
 
   it('records nothing for a subscription of another Stripe customer', async () => {
-    const { service, stripeState, repo } = build({ paymentId: 'cus_other' });
+    const { service, stripeState, repo } = build({ baseCustomerId: 'cus_other' });
     stripeState.sub = subscription();
     await service.syncSubscription('sub_1');
     expect(repo.writeSubscription).not.toHaveBeenCalled();
@@ -722,7 +722,7 @@ describe('handleEvent', () => {
     ({ id: `evt_${type}`, type, data: { object, ...extra } } as any);
 
   it('records the same row whatever the order and however often events arrive', async () => {
-    const { service, stripeState, org } = build({ paymentId: 'cus_b1' });
+    const { service, stripeState, org } = build({ baseCustomerId: 'cus_b1' });
     stripeState.sub = subscription({ status: 'active' });
     const stale = subscription({ status: 'trialing' });
     const events = [
@@ -744,7 +744,7 @@ describe('handleEvent', () => {
   });
 
   it('never throws when Stripe fails', async () => {
-    const { service, stripe } = build({ paymentId: 'cus_b1' });
+    const { service, stripe } = build({ baseCustomerId: 'cus_b1' });
     stripe.subscriptions.retrieve.mockRejectedValue(new Error('stripe down'));
     await expect(
       service.handleEvent(event('customer.subscription.updated', subscription()))
@@ -753,7 +753,7 @@ describe('handleEvent', () => {
   });
 
   it('never throws when the database fails', async () => {
-    const { service, repo } = build({ paymentId: 'cus_b1' });
+    const { service, repo } = build({ baseCustomerId: 'cus_b1' });
     repo.writeSubscription.mockRejectedValue(new Error('db down'));
     repo.organizationByCustomer.mockRejectedValue(new Error('db down'));
     await expect(
@@ -773,7 +773,7 @@ describe('handleEvent', () => {
 
   it('never throws when cancelling or refunding a refused card fails', async () => {
     const { service, stripe, stripeState } = build({
-      paymentId: 'cus_b1',
+      baseCustomerId: 'cus_b1',
       cards: { fp_a: 'org-2' },
     });
     stripeState.sub = subscription({
@@ -792,7 +792,7 @@ describe('handleEvent', () => {
 
   it('re-syncs the subscription on record when the base customer changes its card', async () => {
     const { service, stripe } = build({
-      paymentId: 'cus_b1',
+      baseCustomerId: 'cus_b1',
       row: {
         ...signupRow(),
         provider: 'studio-stripe',
@@ -813,7 +813,7 @@ describe('handleEvent', () => {
   });
 
   it('leaves wallet and Plus events to the wallet', async () => {
-    const { service, stripe } = build({ paymentId: 'cus_b1' });
+    const { service, stripe } = build({ baseCustomerId: 'cus_b1' });
     const plusMeta = { service: 'wallet', kind: 'plus', organizationId: 'org-1' };
     for (const e of [
       event('customer.subscription.updated', subscription({ metadata: plusMeta })),
@@ -833,7 +833,7 @@ describe('handleEvent', () => {
 describe('plan', () => {
   it('shows a running trial with its real end, the subscription and the offer', async () => {
     process.env.PAYWALL_ENFORCED = 'true';
-    const { service, stripeState } = build({ paymentId: 'cus_b1' });
+    const { service, stripeState } = build({ baseCustomerId: 'cus_b1' });
     const sub = subscription();
     stripeState.sub = sub;
     await service.syncSubscription('sub_1');
@@ -873,7 +873,7 @@ describe('plan', () => {
   });
 
   it('records a subscription the webhook missed when the page is opened', async () => {
-    const { service, stripeState, org } = build({ paymentId: 'cus_b1' });
+    const { service, stripeState, org } = build({ baseCustomerId: 'cus_b1' });
     stripeState.list = [stripeState.sub];
     const state = await service.plan('org-1');
     expect(org.subscription).toMatchObject({ provider: 'studio-stripe', identifier: 'sub_1' });
@@ -882,7 +882,7 @@ describe('plan', () => {
 
   it('reads nothing from Stripe without wallet payments', async () => {
     delete process.env.WALLET_STRIPE_SECRET_KEY;
-    const { service, stripe } = build({ paymentId: 'cus_b1' });
+    const { service, stripe } = build({ baseCustomerId: 'cus_b1' });
     expect(await service.plan('org-1')).toMatchObject({ offer: null, subscription: null });
     expect(stripe.subscriptions.list).not.toHaveBeenCalled();
   });
@@ -903,7 +903,7 @@ describe('plan', () => {
 describe('billingPortal and releaseCards', () => {
   it('opens the portal on the card update for a workspace with a plan', async () => {
     const { service, stripe } = build({
-      paymentId: 'cus_b1',
+      baseCustomerId: 'cus_b1',
       row: { ...signupRow(), provider: 'studio-stripe', identifier: 'sub_1', cancelAt: new Date(Date.now() + DAY) },
     });
     expect(await service.billingPortal('org-1')).toEqual({ url: 'https://stripe.test/portal' });

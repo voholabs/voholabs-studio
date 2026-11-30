@@ -1215,7 +1215,7 @@
   "brief_sources_tooltip": "Onde o agente deve ler mais; adicione com + fontes que ele pode consultar.",
   "brief_experience_tooltip": "Preenchido conforme o agente aprende; o agente continua refinando.",
   "brief_channel_preferences_tooltip": "Ajuste as regras dos Fundamentos para cada canal.",
-  "base_plan_refused_no_card": "Este método de pagamento não pode ser usado. Pague com um cartão.",
+  "base_plan_refused_no_card": "O plano só pode ser pago com cartão. Use um cartão ou fale com o suporte.",
   "base_plan_refused_card_in_use": "Este cartão já é usado por outra conta do Voholabs Studio. Use outro cartão ou fale com o suporte.",
   "base_plan_nothing_deleted": "Nada é excluído. Publicações que vencem enquanto não há plano falham e aparecem como falhas no calendário. Você pode reagendá-las depois de pagar.",
   "base_plan_update_card": "Atualizar cartão",
@@ -1283,5 +1283,13 @@
   "base_plan_tab": "Plano",
   "base_plan_cap_reached": "Seu plano atingiu o limite.",
   "base_plan_cap_open": "Ver seu plano",
-  "base_plan_cap_title": "Limite do plano"
+  "base_plan_cap_title": "Limite do plano",
+  "base_plan_public_title": "Plano Studio",
+  "base_plan_public_pill": "{{days}} dias grátis",
+  "base_plan_public_trial": "Teste grátis de {{days}} dias, cartão obrigatório. Cancele antes do fim e você não paga nada.",
+  "base_plan_public_trial_limits": "Durante o teste: até {{channels}} contas conectadas e {{posts}} publicações por mês.",
+  "base_plan_public_includes": "Agendamento, calendário, membros da equipe, webhooks, a API pública e o MCP.",
+  "base_plan_public_plus": "O Plus inclui o plano Studio, então assinantes do Plus não pagam nada a mais por ele.",
+  "base_plan_public_see_plan": "Ver seu plano",
+  "base_plan_public_start": "Comece seu teste grátis"
 }

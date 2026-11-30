@@ -1215,7 +1215,7 @@
   "brief_sources_tooltip": "エージェントがさらに読むべき場所。+ でエージェントが参照するソースを追加します。",
   "brief_experience_tooltip": "エージェントが学ぶにつれて追加され、継続的に磨かれます。",
   "brief_channel_preferences_tooltip": "チャネルごとに基盤のルールを調整します。",
-  "base_plan_refused_no_card": "このお支払い方法はご利用いただけません。カードでお支払いください。",
+  "base_plan_refused_no_card": "このプランはカードでのみお支払いいただけます。カードを使うか、サポートにお問い合わせください。",
   "base_plan_refused_card_in_use": "このカードはすでに別の Voholabs Studio アカウントで使用されています。別のカードを使用するか、サポートにお問い合わせください。",
   "base_plan_nothing_deleted": "何も削除されません。プランがない間に予定時刻を迎えた投稿は失敗となり、カレンダーに失敗として表示されます。お支払い後に再スケジュールできます。",
   "base_plan_update_card": "カードを更新",
@@ -1283,5 +1283,13 @@
   "base_plan_tab": "プラン",
   "base_plan_cap_reached": "プランの上限に達しました。",
   "base_plan_cap_open": "プランを見る",
-  "base_plan_cap_title": "プランの上限"
+  "base_plan_cap_title": "プランの上限",
+  "base_plan_public_title": "Studio プラン",
+  "base_plan_public_pill": "{{days}} 日間無料",
+  "base_plan_public_trial": "{{days}} 日間の無料トライアル、カードが必要です。終了前にキャンセルすれば料金はかかりません。",
+  "base_plan_public_trial_limits": "トライアル中：接続アカウントは最大 {{channels}} 件、投稿は月 {{posts}} 件まで。",
+  "base_plan_public_includes": "スケジュール、カレンダー、チームメンバー、Webhook、公開 API、MCP。",
+  "base_plan_public_plus": "Plus には Studio プランが含まれるため、Plus 会員は追加料金なしで使えます。",
+  "base_plan_public_see_plan": "プランを見る",
+  "base_plan_public_start": "無料トライアルを始める"
 }

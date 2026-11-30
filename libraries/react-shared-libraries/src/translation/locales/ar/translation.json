@@ -1215,7 +1215,7 @@
   "brief_sources_tooltip": "أين يجب أن يقرأ الوكيل المزيد؛ أضف بالزر + مصادر يستفيد منها الوكيل.",
   "brief_experience_tooltip": "يمتلئ كلما تعلّم الوكيل؛ ويواصل الوكيل تحسينه.",
   "brief_channel_preferences_tooltip": "وجّه قواعد الأساس حسب كل قناة.",
-  "base_plan_refused_no_card": "لا يمكن استخدام طريقة الدفع هذه. ادفع باستخدام بطاقة.",
+  "base_plan_refused_no_card": "لا يمكن دفع الخطة إلا بالبطاقة. استخدم بطاقة أو تواصل مع الدعم.",
   "base_plan_refused_card_in_use": "هذه البطاقة مستخدمة بالفعل في حساب Voholabs Studio آخر. استخدم بطاقة أخرى، أو تواصل مع الدعم.",
   "base_plan_nothing_deleted": "لن يُحذف أي شيء. المنشورات التي يحين موعدها أثناء عدم وجود خطة تفشل وتظهر كفاشلة في التقويم. يمكنك إعادة جدولتها بعد الدفع.",
   "base_plan_update_card": "تحديث البطاقة",
@@ -1283,5 +1283,13 @@
   "base_plan_tab": "الخطة",
   "base_plan_cap_reached": "وصلت خطتك إلى حدها.",
   "base_plan_cap_open": "عرض خطتك",
-  "base_plan_cap_title": "حد الخطة"
+  "base_plan_cap_title": "حد الخطة",
+  "base_plan_public_title": "خطة Studio",
+  "base_plan_public_pill": "{{days}} أيام مجانًا",
+  "base_plan_public_trial": "تجربة مجانية لمدة {{days}} أيام، البطاقة مطلوبة. ألغِ قبل انتهائها ولن تدفع شيئًا.",
+  "base_plan_public_trial_limits": "خلال التجربة: حتى {{channels}} حسابات متصلة و{{posts}} منشورًا شهريًا.",
+  "base_plan_public_includes": "الجدولة والتقويم وأعضاء الفريق وخطافات الويب والواجهة البرمجية العامة وMCP.",
+  "base_plan_public_plus": "يشمل Plus خطة Studio، لذلك لا يدفع مشتركو Plus أي مبلغ إضافي مقابلها.",
+  "base_plan_public_see_plan": "عرض خطتك",
+  "base_plan_public_start": "ابدأ تجربتك المجانية"
 }

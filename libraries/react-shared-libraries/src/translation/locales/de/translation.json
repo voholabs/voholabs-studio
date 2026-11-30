@@ -1215,7 +1215,7 @@
   "brief_sources_tooltip": "Wo der Agent mehr lesen soll; mit + Quellen hinzufügen, auf die der Agent zurückgreift.",
   "brief_experience_tooltip": "Füllt sich, während der Agent lernt; der Agent verfeinert es laufend.",
   "brief_channel_preferences_tooltip": "Steuere die Regeln des Fundaments für jeden Kanal.",
-  "base_plan_refused_no_card": "Diese Zahlungsmethode kann nicht verwendet werden. Bitte zahle mit einer Karte.",
+  "base_plan_refused_no_card": "Der Tarif kann nur mit Karte bezahlt werden. Nutze eine Karte oder wende dich an den Support.",
   "base_plan_refused_card_in_use": "Diese Karte wird bereits von einem anderen Voholabs Studio Konto verwendet. Nutze eine andere Karte oder wende dich an den Support.",
   "base_plan_nothing_deleted": "Es wird nichts gelöscht. Beiträge, die fällig werden, solange kein Tarif aktiv ist, schlagen fehl und werden im Kalender als fehlgeschlagen angezeigt. Du kannst sie nach der Zahlung neu planen.",
   "base_plan_update_card": "Karte aktualisieren",
@@ -1283,5 +1283,13 @@
   "base_plan_tab": "Tarif",
   "base_plan_cap_reached": "Dein Tarif hat sein Limit erreicht.",
   "base_plan_cap_open": "Tarif ansehen",
-  "base_plan_cap_title": "Tariflimit"
+  "base_plan_cap_title": "Tariflimit",
+  "base_plan_public_title": "Studio-Tarif",
+  "base_plan_public_pill": "{{days}} Tage kostenlos",
+  "base_plan_public_trial": "{{days}} Tage kostenlos testen, Karte erforderlich. Kündige vor dem Ende und du zahlst nichts.",
+  "base_plan_public_trial_limits": "Während der Testphase: bis zu {{channels}} verbundene Konten und {{posts}} Beiträge pro Monat.",
+  "base_plan_public_includes": "Planung, Kalender, Teammitglieder, Webhooks, die öffentliche API und MCP.",
+  "base_plan_public_plus": "Plus enthält den Studio-Tarif, Plus-Abonnenten zahlen dafür also nichts extra.",
+  "base_plan_public_see_plan": "Deinen Tarif ansehen",
+  "base_plan_public_start": "Kostenlose Testphase starten"
 }

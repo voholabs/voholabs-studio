@@ -1631,7 +1631,7 @@
   "home_nothing_scheduled_body": "Create a post on the calendar, or run a flow and let your agent schedule it.",
   "home_open_calendar": "Open the calendar",
   "home_see_all_flows": "See all flows",
-  "base_plan_refused_no_card": "This payment method cannot be used. Pay with a card.",
+  "base_plan_refused_no_card": "The plan can only be paid with a card. Use a card, or contact support.",
   "base_plan_refused_card_in_use": "This card is already used by another Voholabs Studio account. Use a different card, or contact support.",
   "base_plan_nothing_deleted": "Nothing is deleted. Posts that come due while there is no plan fail and show as failed in the calendar. You can reschedule them after you pay.",
   "base_plan_update_card": "Update card",
@@ -1699,5 +1699,13 @@
   "base_plan_tab": "Plan",
   "base_plan_cap_reached": "Your plan has reached its limit.",
   "base_plan_cap_open": "See your plan",
-  "base_plan_cap_title": "Plan limit"
+  "base_plan_cap_title": "Plan limit",
+  "base_plan_public_title": "Studio plan",
+  "base_plan_public_pill": "{{days}} days free",
+  "base_plan_public_trial": "{{days}}-day free trial, card required. Cancel before it ends and you pay nothing.",
+  "base_plan_public_trial_limits": "During the trial: up to {{channels}} connected accounts and {{posts}} posts a month.",
+  "base_plan_public_includes": "Scheduling, the calendar, team members, webhooks, the public API and the MCP.",
+  "base_plan_public_plus": "Plus includes the Studio plan, so Plus subscribers pay nothing more for it.",
+  "base_plan_public_see_plan": "See your plan",
+  "base_plan_public_start": "Start your free trial"
 }

@@ -1215,7 +1215,7 @@
   "brief_sources_tooltip": "Où l'agent doit lire davantage ; ajoutez avec + des sources qu'il peut consulter.",
   "brief_experience_tooltip": "Se remplit à mesure que l'agent apprend ; l'agent continue de l'affiner.",
   "brief_channel_preferences_tooltip": "Ajustez les règles des Fondations pour chaque canal.",
-  "base_plan_refused_no_card": "Ce moyen de paiement ne peut pas être utilisé. Payez par carte.",
+  "base_plan_refused_no_card": "L'offre ne peut être payée que par carte. Utilisez une carte ou contactez le support.",
   "base_plan_refused_card_in_use": "Cette carte est déjà utilisée par un autre compte Voholabs Studio. Utilisez une autre carte ou contactez le support.",
   "base_plan_nothing_deleted": "Rien n'est supprimé. Les publications prévues pendant qu'il n'y a pas d'offre échouent et apparaissent comme échouées dans le calendrier. Vous pourrez les reprogrammer après avoir payé.",
   "base_plan_update_card": "Mettre à jour la carte",
@@ -1283,5 +1283,13 @@
   "base_plan_tab": "Offre",
   "base_plan_cap_reached": "Votre offre a atteint sa limite.",
   "base_plan_cap_open": "Voir votre offre",
-  "base_plan_cap_title": "Limite de l'offre"
+  "base_plan_cap_title": "Limite de l'offre",
+  "base_plan_public_title": "Offre Studio",
+  "base_plan_public_pill": "{{days}} jours gratuits",
+  "base_plan_public_trial": "Essai gratuit de {{days}} jours, carte requise. Annulez avant la fin et vous ne payez rien.",
+  "base_plan_public_trial_limits": "Pendant l'essai : jusqu'à {{channels}} comptes connectés et {{posts}} publications par mois.",
+  "base_plan_public_includes": "La planification, le calendrier, les membres de l'équipe, les webhooks, l'API publique et le MCP.",
+  "base_plan_public_plus": "Plus inclut l'offre Studio : les abonnés Plus ne paient rien de plus.",
+  "base_plan_public_see_plan": "Voir votre offre",
+  "base_plan_public_start": "Commencer l'essai gratuit"
 }

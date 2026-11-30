@@ -1215,7 +1215,7 @@
   "brief_sources_tooltip": "איפה הסוכן צריך לקרוא עוד; הוסיפו עם + מקורות שהסוכן ייעזר בהם.",
   "brief_experience_tooltip": "מתמלא ככל שהסוכן לומד; הסוכן ממשיך לשפר אותו.",
   "brief_channel_preferences_tooltip": "כוונו את כללי היסודות לפי כל ערוץ.",
-  "base_plan_refused_no_card": "לא ניתן להשתמש באמצעי התשלום הזה. שלמו בכרטיס.",
+  "base_plan_refused_no_card": "ניתן לשלם על התוכנית רק בכרטיס. השתמשו בכרטיס או פנו לתמיכה.",
   "base_plan_refused_card_in_use": "הכרטיס הזה כבר משמש חשבון Voholabs Studio אחר. השתמשו בכרטיס אחר, או פנו לתמיכה.",
   "base_plan_nothing_deleted": "שום דבר לא נמחק. פוסטים שמועד הפרסום שלהם מגיע כשאין תוכנית נכשלים ומוצגים כנכשלים בלוח השנה. אפשר לתזמן אותם מחדש אחרי התשלום.",
   "base_plan_update_card": "עדכון כרטיס",
@@ -1283,5 +1283,13 @@
   "base_plan_tab": "תוכנית",
   "base_plan_cap_reached": "התוכנית שלכם הגיעה למגבלה שלה.",
   "base_plan_cap_open": "לצפייה בתוכנית",
-  "base_plan_cap_title": "מגבלת התוכנית"
+  "base_plan_cap_title": "מגבלת התוכנית",
+  "base_plan_public_title": "תוכנית Studio",
+  "base_plan_public_pill": "{{days}} ימים בחינם",
+  "base_plan_public_trial": "ניסיון חינם ל-{{days}} ימים, נדרש כרטיס. בטלו לפני הסיום ולא תשלמו דבר.",
+  "base_plan_public_trial_limits": "בתקופת הניסיון: עד {{channels}} חשבונות מחוברים ו-{{posts}} פוסטים בחודש.",
+  "base_plan_public_includes": "תזמון, לוח שנה, חברי צוות, Webhooks, ה-API הציבורי וה-MCP.",
+  "base_plan_public_plus": "Plus כולל את תוכנית Studio, כך שמנויי Plus לא משלמים עליה דבר נוסף.",
+  "base_plan_public_see_plan": "לצפייה בתוכנית",
+  "base_plan_public_start": "התחילו ניסיון חינם"
 }

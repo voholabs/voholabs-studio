@@ -1215,7 +1215,7 @@
   "brief_sources_tooltip": "Ajanın daha fazlasını nereden okuması gerektiği; başvuracağı kaynakları + ile ekleyin.",
   "brief_experience_tooltip": "Ajan öğrendikçe dolar; ajan onu geliştirmeye devam eder.",
   "brief_channel_preferences_tooltip": "Temel kuralları her kanala göre yönlendirin.",
-  "base_plan_refused_no_card": "Bu ödeme yöntemi kullanılamaz. Kartla ödeyin.",
+  "base_plan_refused_no_card": "Plan yalnızca kartla ödenebilir. Bir kart kullanın veya destekle iletişime geçin.",
   "base_plan_refused_card_in_use": "Bu kart zaten başka bir Voholabs Studio hesabında kullanılıyor. Farklı bir kart kullanın veya destekle iletişime geçin.",
   "base_plan_nothing_deleted": "Hiçbir şey silinmez. Plan yokken zamanı gelen gönderiler başarısız olur ve takvimde başarısız olarak görünür. Ödeme yaptıktan sonra bunları yeniden zamanlayabilirsiniz.",
   "base_plan_update_card": "Kartı güncelle",
@@ -1283,5 +1283,13 @@
   "base_plan_tab": "Plan",
   "base_plan_cap_reached": "Planınız sınırına ulaştı.",
   "base_plan_cap_open": "Planınızı görün",
-  "base_plan_cap_title": "Plan sınırı"
+  "base_plan_cap_title": "Plan sınırı",
+  "base_plan_public_title": "Studio planı",
+  "base_plan_public_pill": "{{days}} gün ücretsiz",
+  "base_plan_public_trial": "{{days}} günlük ücretsiz deneme, kart gerekli. Bitmeden iptal ederseniz hiçbir şey ödemezsiniz.",
+  "base_plan_public_trial_limits": "Deneme süresince: en fazla {{channels}} bağlı hesap ve ayda {{posts}} gönderi.",
+  "base_plan_public_includes": "Planlama, takvim, ekip üyeleri, webhook'lar, herkese açık API ve MCP.",
+  "base_plan_public_plus": "Plus, Studio planını içerir; Plus aboneleri bunun için ek bir şey ödemez.",
+  "base_plan_public_see_plan": "Planınızı görün",
+  "base_plan_public_start": "Ücretsiz denemeyi başlatın"
 }

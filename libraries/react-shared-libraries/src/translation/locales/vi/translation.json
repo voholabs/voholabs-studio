@@ -1215,7 +1215,7 @@
   "brief_sources_tooltip": "Nơi agent nên đọc thêm; thêm bằng nút + các nguồn để agent tham khảo.",
   "brief_experience_tooltip": "Được điền dần khi agent học; agent tiếp tục hoàn thiện nó.",
   "brief_channel_preferences_tooltip": "Định hướng các quy tắc nền tảng theo từng kênh.",
-  "base_plan_refused_no_card": "Không thể dùng phương thức thanh toán này. Hãy thanh toán bằng thẻ.",
+  "base_plan_refused_no_card": "Gói chỉ có thể thanh toán bằng thẻ. Hãy dùng thẻ hoặc liên hệ hỗ trợ.",
   "base_plan_refused_card_in_use": "Thẻ này đã được dùng cho một tài khoản Voholabs Studio khác. Hãy dùng thẻ khác hoặc liên hệ hỗ trợ.",
   "base_plan_nothing_deleted": "Không có gì bị xóa. Các bài đăng đến giờ đăng trong lúc không có gói sẽ thất bại và hiển thị là thất bại trên lịch. Bạn có thể lên lịch lại sau khi thanh toán.",
   "base_plan_update_card": "Cập nhật thẻ",
@@ -1283,5 +1283,13 @@
   "base_plan_tab": "Gói",
   "base_plan_cap_reached": "Gói của bạn đã đạt giới hạn.",
   "base_plan_cap_open": "Xem gói của bạn",
-  "base_plan_cap_title": "Giới hạn gói"
+  "base_plan_cap_title": "Giới hạn gói",
+  "base_plan_public_title": "Gói Studio",
+  "base_plan_public_pill": "Miễn phí {{days}} ngày",
+  "base_plan_public_trial": "Dùng thử miễn phí {{days}} ngày, cần có thẻ. Hủy trước khi kết thúc thì bạn không phải trả gì.",
+  "base_plan_public_trial_limits": "Trong thời gian dùng thử: tối đa {{channels}} tài khoản kết nối và {{posts}} bài đăng mỗi tháng.",
+  "base_plan_public_includes": "Lên lịch, lịch, thành viên nhóm, webhook, API công khai và MCP.",
+  "base_plan_public_plus": "Plus đã bao gồm gói Studio, nên người đăng ký Plus không phải trả thêm.",
+  "base_plan_public_see_plan": "Xem gói của bạn",
+  "base_plan_public_start": "Bắt đầu dùng thử miễn phí"
 }

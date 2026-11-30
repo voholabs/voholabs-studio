@@ -1215,7 +1215,7 @@
   "brief_sources_tooltip": "智能体应去哪里了解更多；用 + 添加供智能体参考的来源。",
   "brief_experience_tooltip": "随智能体学习逐步填充；智能体会持续完善。",
   "brief_channel_preferences_tooltip": "按渠道调整基础规则。",
-  "base_plan_refused_no_card": "无法使用此付款方式。请用银行卡付款。",
+  "base_plan_refused_no_card": "该套餐只能用银行卡支付。请使用银行卡，或联系客服。",
   "base_plan_refused_card_in_use": "此卡已被另一个 Voholabs Studio 账户使用。请换一张卡，或联系支持团队。",
   "base_plan_nothing_deleted": "不会删除任何内容。没有套餐期间到期的帖子会发布失败，并在日历中显示为失败。付款后您可以重新安排它们。",
   "base_plan_update_card": "更新银行卡",
@@ -1283,5 +1283,13 @@
   "base_plan_tab": "套餐",
   "base_plan_cap_reached": "您的套餐已达到上限。",
   "base_plan_cap_open": "查看您的套餐",
-  "base_plan_cap_title": "套餐上限"
+  "base_plan_cap_title": "套餐上限",
+  "base_plan_public_title": "Studio 套餐",
+  "base_plan_public_pill": "免费 {{days}} 天",
+  "base_plan_public_trial": "{{days}} 天免费试用，需要绑定银行卡。在试用结束前取消即无需付费。",
+  "base_plan_public_trial_limits": "试用期间：最多连接 {{channels}} 个账号，每月最多 {{posts}} 条帖子。",
+  "base_plan_public_includes": "排期、日历、团队成员、Webhook、公共 API 和 MCP。",
+  "base_plan_public_plus": "Plus 包含 Studio 套餐，因此 Plus 订阅用户无需额外付费。",
+  "base_plan_public_see_plan": "查看您的套餐",
+  "base_plan_public_start": "开始免费试用"
 }

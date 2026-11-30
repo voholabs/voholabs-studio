@@ -15,6 +15,7 @@ import {
   BasePlanUnavailableError,
   cardInUseMessage,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/base.plan.service';
+import { BasePlanRepository } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/base.plan.repository';
 
 // The base plan against an in-memory workspace and card table and a stub
 // Stripe client: nothing leaves the process.
@@ -923,5 +924,34 @@ describe('billingPortal and releaseCards', () => {
     const { service, cards } = build({ cards: { fp_a: 'org-1', fp_b: 'org-1', fp_c: 'org-2' } });
     expect(await service.releaseCards('org-1')).toEqual({ released: 2 });
     expect([...cards.keys()]).toEqual(['fp_c']);
+  });
+});
+
+describe('BasePlanRepository', () => {
+  it('finds the workspace of a base customer by the indexed column', async () => {
+    const findFirst = jest.fn(async () => ({ id: 'org-1' }));
+    const repository = new BasePlanRepository(
+      { model: { organization: { findFirst } } } as any,
+      {} as any,
+      {} as any
+    );
+    expect(await repository.organizationByCustomer('cus_b1')).toEqual({ id: 'org-1' });
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { baseCustomerId: 'cus_b1' } })
+    );
+  });
+
+  it('keeps a customer only on a workspace that has none yet', async () => {
+    const updateMany = jest.fn(async () => ({ count: 0 }));
+    const repository = new BasePlanRepository(
+      { model: { organization: { updateMany } } } as any,
+      {} as any,
+      {} as any
+    );
+    expect(await repository.setCustomer('org-1', 'cus_b1')).toBe(false);
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: 'org-1', baseCustomerId: null },
+      data: { baseCustomerId: 'cus_b1' },
+    });
   });
 });

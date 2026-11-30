@@ -58,7 +58,7 @@ export class BasePlanRepository {
 
   // The workspace a base plan Stripe customer belongs to.
   organizationByCustomer(customerId: string) {
-    return this._organization.model.organization.findUnique({
+    return this._organization.model.organization.findFirst({
       where: { baseCustomerId: customerId },
       select: PLAN_ORGANIZATION_SELECT,
     });

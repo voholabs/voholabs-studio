@@ -12,20 +12,14 @@ import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
   newTrialCancelAt,
   paywallEnabled,
+  PLUS_WALLET_SELECT,
   trialMaxChannels,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 
-// The Plus fields of the wallet, for the loaders the access gate reads
-// (`canUseApp`). Nothing else of the wallet is loaded with a workspace.
-export const PLUS_WALLET_SELECT = {
-  select: {
-    plusSubscriptionId: true,
-    plusStatus: true,
-    plusPeriodEnd: true,
-    frozenAt: true,
-  },
-} as const;
+// It lives with the access helpers (trial.ts), so other repositories can
+// import it without loading this one.
+export { PLUS_WALLET_SELECT };
 
 @Injectable()
 export class OrganizationRepository {

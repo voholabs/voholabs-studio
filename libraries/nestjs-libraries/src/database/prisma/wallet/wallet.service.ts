@@ -19,12 +19,17 @@ import {
 import {
   hasAccess,
   paidOnlyChannelMessage,
+  PLUS_ACTIVE_STATUSES,
+  plusIsActive,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
 import { stripLinks } from '@gitroom/helpers/utils/strip.links';
 import dayjs from 'dayjs';
 
 export { InsufficientCreditsError };
+
+// They live with the access helpers (trial.ts), which must not load this file.
+export { PLUS_ACTIVE_STATUSES, plusIsActive };
 
 // Amounts are integers in hundredths of a credit ("units"), so 180 is 1.80
 // credits. Every number that decides a price lives in BillingSetting and
@@ -91,10 +96,6 @@ export const BASE = {
   paymentMethodConfiguration: 'base_payment_method_configuration',
 } as const;
 
-// Stripe subscription statuses that keep Plus on (until the paid span ends).
-// past_due and unpaid are a renewal that has not been paid, so they do not.
-export const PLUS_ACTIVE_STATUSES = ['active', 'trialing'];
-
 // Statuses of a subscription whose payment failed and that Stripe is still
 // trying to collect: Plus is off, and fixing the card brings it back.
 export const PLUS_UNPAID_STATUSES = ['past_due', 'unpaid', 'incomplete'];
@@ -122,24 +123,6 @@ export const plusSpanPaid = (
   wallet.plusPaidPeriodStart?.getTime() === wallet.plusPeriodStart.getTime();
 
 const DAY_MS = 86_400_000;
-
-// Whether a wallet has Plus now: a subscription in good standing, inside the
-// span it paid for, and not on hold after a refund or dispute.
-export const plusIsActive = (
-  wallet:
-    | Pick<
-        Wallet,
-        'plusSubscriptionId' | 'plusStatus' | 'plusPeriodEnd' | 'frozenAt'
-      >
-    | null
-    | undefined,
-  now = new Date()
-) =>
-  !!wallet?.plusSubscriptionId &&
-  !wallet.frozenAt &&
-  PLUS_ACTIVE_STATUSES.includes(wallet.plusStatus || '') &&
-  !!wallet.plusPeriodEnd &&
-  wallet.plusPeriodEnd.getTime() > now.getTime();
 
 export interface PlanPeriod {
   index: number;

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
-import { PLUS_WALLET_SELECT } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
+import { PLUS_WALLET_SELECT } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 
 @Injectable()
 export class OAuthRepository {

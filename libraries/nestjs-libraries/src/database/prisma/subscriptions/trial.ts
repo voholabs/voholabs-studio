@@ -1,6 +1,5 @@
 import dayjs from 'dayjs';
 import type { Wallet } from '@prisma/client';
-import { plusIsActive } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.service';
 
 /**
  * Access / free trial.
@@ -88,6 +87,42 @@ export const PAID_IDENTIFIERS = ['apex-stripe'];
 export const isPaidSubscription = (subscription?: AccessSubscription | null) =>
   !!subscription?.identifier &&
   PAID_IDENTIFIERS.includes(subscription.identifier);
+
+// Stripe subscription statuses that keep Plus on (until the paid span ends).
+// past_due and unpaid are a renewal that has not been paid, so they do not.
+// Kept here, not in the wallet service, so this file loads no provider:
+// repositories and middleware import it, and a provider loaded from here
+// could come back to them half loaded.
+export const PLUS_ACTIVE_STATUSES = ['active', 'trialing'];
+
+// Whether a wallet has Plus now: a subscription in good standing, inside the
+// span it paid for, and not on hold after a refund or dispute.
+export const plusIsActive = (
+  wallet:
+    | Pick<
+        Wallet,
+        'plusSubscriptionId' | 'plusStatus' | 'plusPeriodEnd' | 'frozenAt'
+      >
+    | null
+    | undefined,
+  now = new Date()
+) =>
+  !!wallet?.plusSubscriptionId &&
+  !wallet.frozenAt &&
+  PLUS_ACTIVE_STATUSES.includes(wallet.plusStatus || '') &&
+  !!wallet.plusPeriodEnd &&
+  wallet.plusPeriodEnd.getTime() > now.getTime();
+
+// The Plus fields of the wallet, for the loaders the access gate reads
+// (`canUseApp`). Nothing else of the wallet is loaded with a workspace.
+export const PLUS_WALLET_SELECT = {
+  select: {
+    plusSubscriptionId: true,
+    plusStatus: true,
+    plusPeriodEnd: true,
+    frozenAt: true,
+  },
+} as const;
 
 export interface AccessOrganization {
   subscription?: AccessSubscription | null;

@@ -810,7 +810,11 @@ export const MainBillingComponent: FC<{
   const yearly = monthlyOrYearly === 'on';
   const tiers = Object.keys(pricing);
   const currentTier = subscription?.subscriptionTier || 'FREE';
-  const plans = tiers.filter((name) => !isGeneral || name !== 'FREE');
+  // TRIAL and BASE are the Studio plan's rows, not plans sold here.
+  const plans = tiers.filter(
+    (name) =>
+      (!isGeneral || name !== 'FREE') && name !== 'TRIAL' && name !== 'BASE'
+  );
 
   const planAction = (name: string): PlanAction => {
     if (currentPackage === name && subscription?.cancelAt) {

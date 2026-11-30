@@ -3,6 +3,9 @@
 
 export type BasePlanInterval = 'month' | 'year';
 
+// Where the Plan block lives (Settings, Plan tab).
+export const PLAN_SETTINGS_URL = '/settings?tab=plan';
+
 // included: a plan that already covers Studio. plus: Plus covers the app.
 // trial: the Stripe trial is running. paid: the base plan is paid. window: an
 // existing workspace's free period. none: no active plan. Only trial and

@@ -6,6 +6,11 @@ import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { useReturnUrl } from '@gitroom/frontend/app/(app)/auth/return.url.component';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { openWalletRefusal } from '@gitroom/frontend/components/wallet/wallet.bridge';
+import {
+  isPlanCapRefusal,
+  openPlanRefusal,
+} from '@gitroom/frontend/components/base-plan/base.plan.bridge';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
 export default function LayoutContext(params: { children: ReactNode }) {
   if (params?.children) {
     // eslint-disable-next-line react/no-children-prop
@@ -25,6 +30,7 @@ export function setCookie(cname: string, cvalue: string, exdays: number) {
 function LayoutContextInner(params: { children: ReactNode }) {
   const returnUrl = useReturnUrl();
   const { backendUrl, isGeneral, isSecured } = useVariables();
+  const t = useT();
   const afterRequest = useCallback(
     async (url: string, options: RequestInit, response: Response) => {
       if (
@@ -151,6 +157,13 @@ function LayoutContextInner(params: { children: ReactNode }) {
         // locked (plus: true), else the top-up.
         if (body?.wallet) {
           openWalletRefusal(body);
+          return false;
+        }
+
+        // A plan cap (connected accounts, posts a month): the plan is in
+        // Settings, not on the billing page.
+        if (isPlanCapRefusal(body)) {
+          await openPlanRefusal(body, t);
           return false;
         }
 

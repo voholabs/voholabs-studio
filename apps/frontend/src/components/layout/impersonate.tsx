@@ -597,7 +597,7 @@ export const Subscription = () => {
         {t('add_free_subscription', '-- ADD FREE SUBSCRIPTION --')}
       </option>
       {Object.keys(pricing)
-        .filter((f) => !f.includes('FREE'))
+        .filter((f) => !['FREE', 'TRIAL', 'BASE'].includes(f))
         .map((key) => (
           <option key={key} value={key}>
             {key}

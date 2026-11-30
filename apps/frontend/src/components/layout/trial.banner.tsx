@@ -6,12 +6,10 @@ import Link from 'next/link';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useWalletFormat } from '@gitroom/frontend/components/wallet/wallet.hooks';
+import { PLAN_SETTINGS_URL } from '@gitroom/frontend/components/base-plan/base.plan.types';
 
 const PILL =
   'flex items-center text-[12px] font-[500] px-[10px] py-[4px] rounded-[6px] bg-warmSoft text-warm whitespace-nowrap hover:brightness-110';
-
-// Where the plan block lives.
-export const PLAN_SETTINGS_URL = '/settings?tab=plan';
 
 // The header notice for the Studio plan: days left in the trial, or the date
 // an existing workspace's free period ends. Nothing for any other plan

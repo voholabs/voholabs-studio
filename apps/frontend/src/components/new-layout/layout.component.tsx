@@ -115,9 +115,19 @@ export const LayoutComponent = ({ children }: { children: ReactNode }) => {
     );
   }, [user]);
 
+  // A workspace without a plan goes to the paywall with a full page load
+  // before any of the app mounts: every request of the app would be refused.
+  // Not while an admin impersonates.
+  const blocked = !!user?.plan?.blocked && !user?.impersonate;
+  useEffect(() => {
+    if (blocked) {
+      window.location.href = '/trial-ended';
+    }
+  }, [blocked]);
+
   // Until onboarding is finished the app stays on its steps, which open over
   // the calendar. The wallet and Plus stay reachable (opened in a new tab).
-  const holdOnOnboarding = !!user?.needsOnboarding;
+  const holdOnOnboarding = !!user?.needsOnboarding && !blocked;
   useEffect(() => {
     if (
       holdOnOnboarding &&
@@ -129,7 +139,7 @@ export const LayoutComponent = ({ children }: { children: ReactNode }) => {
     }
   }, [holdOnOnboarding, pathname]);
 
-  if (!user) return null;
+  if (!user || blocked) return null;
 
   // Same again for the Terms: the app waits until the current version has been
   // agreed to. Nobody sees it while an admin is impersonating them.

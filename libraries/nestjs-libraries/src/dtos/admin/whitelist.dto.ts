@@ -25,9 +25,4 @@ export class WhitelistDto {
   @IsOptional()
   @IsBoolean()
   remove?: boolean;
-
-  // One off backfill: whitelist every organization that exists right now
-  @IsOptional()
-  @IsBoolean()
-  allExisting?: boolean;
 }

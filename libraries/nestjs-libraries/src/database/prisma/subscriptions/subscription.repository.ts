@@ -4,7 +4,7 @@ import {
   PrismaTransaction,
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import dayjs from 'dayjs';
-import { Organization } from '@prisma/client';
+import { Organization, SubscriptionTier } from '@prisma/client';
 
 @Injectable()
 export class SubscriptionRepository {
@@ -98,10 +98,108 @@ export class SubscriptionRepository {
     });
   }
 
-  getAllOrganizationIds() {
+  // Expires the row only while it is the grant `identifier` names, so a caller
+  // that revokes its own grant cannot end a row somebody else wrote.
+  revokeByIdentifier(organizationId: string, identifier: string) {
+    return this._subscription.model.subscription.updateMany({
+      where: {
+        organizationId,
+        identifier,
+        deletedAt: null,
+      },
+      data: {
+        cancelAt: new Date(),
+      },
+    });
+  }
+
+  // Every row, with only what tells its shape, for the base window backfill.
+  getSubscriptionShapes() {
+    return this._subscription.model.subscription.findMany({
+      select: {
+        organizationId: true,
+        subscriptionTier: true,
+        cancelAt: true,
+        deletedAt: true,
+        identifier: true,
+      },
+    });
+  }
+
+  getOrganizationIdsWithoutSubscription() {
     return this._organization.model.organization.findMany({
+      where: {
+        subscription: {
+          is: null,
+        },
+      },
       select: {
         id: true,
+      },
+    });
+  }
+
+  // The base window: a live row of a legacy tier that ended by `now` and is
+  // not driven by `keepIdentifiers` becomes BASE until `until`. Everything
+  // else on the row is kept. The conditions are the whole selection, so
+  // running it again changes nothing.
+  setBaseWindow(
+    until: Date,
+    now: Date,
+    schedulerTiers: string[],
+    keepIdentifiers: string[]
+  ) {
+    return this._subscription.model.subscription.updateMany({
+      where: {
+        deletedAt: null,
+        cancelAt: {
+          not: null,
+          lte: now,
+        },
+        subscriptionTier: {
+          notIn: schedulerTiers as SubscriptionTier[],
+        },
+        // `notIn` alone would also leave out rows without an identifier.
+        OR: [
+          {
+            identifier: null,
+          },
+          {
+            identifier: {
+              notIn: keepIdentifiers,
+            },
+          },
+        ],
+      },
+      data: {
+        subscriptionTier: 'BASE',
+        cancelAt: until,
+      },
+    });
+  }
+
+  // The base plan with no end, everything else on the row kept. Only an
+  // existing row is changed, never created, and never one driven by
+  // `keepIdentifiers`.
+  setExempt(organizationId: string, keepIdentifiers: string[]) {
+    return this._subscription.model.subscription.updateMany({
+      where: {
+        organizationId,
+        OR: [
+          {
+            identifier: null,
+          },
+          {
+            identifier: {
+              notIn: keepIdentifiers,
+            },
+          },
+        ],
+      },
+      data: {
+        subscriptionTier: 'BASE',
+        cancelAt: null,
+        deletedAt: null,
       },
     });
   }

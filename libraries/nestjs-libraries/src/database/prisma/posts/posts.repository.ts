@@ -16,6 +16,7 @@ import isSameOrAfter from 'dayjs/plugin/isSameOrAfter';
 import utc from 'dayjs/plugin/utc';
 import { v4 as uuidv4 } from 'uuid';
 import { CreateTagDto } from '@gitroom/nestjs-libraries/dtos/posts/create.tag.dto';
+import { PLUS_WALLET_SELECT } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 
 dayjs.extend(isoWeek);
 dayjs.extend(weekOfYear);
@@ -92,6 +93,27 @@ export class PostsRepository {
     return this._organization.model.organization.findUnique({
       where: { id: orgId },
       select: { subscription: true, wallet: { select: { id: true } } },
+    });
+  }
+
+  // Whether the workspace may use the app (`canUseApp`) and which plan's caps
+  // apply: its row and the Plus fields of its wallet, nothing else.
+  organizationPlanState(orgId: string) {
+    return this._organization.model.organization.findUnique({
+      where: { id: orgId },
+      select: {
+        subscription: {
+          select: {
+            subscriptionTier: true,
+            cancelAt: true,
+            deletedAt: true,
+            identifier: true,
+            provider: true,
+            createdAt: true,
+          },
+        },
+        wallet: PLUS_WALLET_SELECT,
+      },
     });
   }
 
@@ -884,13 +906,16 @@ export class PostsRepository {
     });
   }
 
-  countPostsFromDay(orgId: string, date: Date) {
+  // `excludeGroups` leaves out the groups a request saves again, so an edit
+  // never counts itself.
+  countPostsFromDay(orgId: string, date: Date, excludeGroups: string[] = []) {
     return this._post.model.post.count({
       where: {
         organizationId: orgId,
         publishDate: {
           gte: date,
         },
+        ...(excludeGroups.length ? { group: { notIn: excludeGroups } } : {}),
         OR: [
           {
             deletedAt: null,

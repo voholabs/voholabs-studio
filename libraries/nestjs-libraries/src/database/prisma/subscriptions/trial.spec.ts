@@ -362,6 +362,7 @@ describe('paywall paths and messages', () => {
   it('opens what a blocked session may call', () => {
     expect(isPaywallOpenPath('/api/user/self')).toBe(true);
     expect(isPaywallOpenPath('/user/change-org')).toBe(true);
+    expect(isPaywallOpenPath('/api/user/join-org')).toBe(true);
     expect(isPaywallOpenPath('/base-plan')).toBe(true);
     expect(isPaywallOpenPath('/api/base-plan/checkout')).toBe(true);
     expect(isPaywallOpenPath('/wallet')).toBe(true);

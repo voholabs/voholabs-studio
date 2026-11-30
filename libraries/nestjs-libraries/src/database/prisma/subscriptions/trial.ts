@@ -333,8 +333,8 @@ export const paywallMessage = () =>
   `Your workspace has no active plan. Choose a plan at ${process.env.FRONTEND_URL}${paywallPath} to carry on.`;
 
 // What a session without a plan may still call: reading itself, switching
-// workspace, paying, fixing a card, cancelling Plus, deleting the account and
-// leaving. Matched like `termsOpenPaths`, by the end of the path. An entry of
+// workspace, accepting an invite to another workspace, paying, fixing a card,
+// cancelling Plus, deleting the account and leaving. Matched like `termsOpenPaths`, by the end of the path. An entry of
 // `paywallOpenPrefixes` also opens every path under it.
 export const paywallOpenPrefixes = ['/base-plan'];
 
@@ -343,6 +343,7 @@ export const paywallOpenPaths = [
   '/user/logout',
   '/user/organizations',
   '/user/change-org',
+  '/user/join-org',
   '/user/terms',
   '/user/delete-account',
   '/wallet',

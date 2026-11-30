@@ -374,6 +374,7 @@ describe('AuthMiddleware paywall', () => {
         '/user/self',
         '/user/organizations',
         '/user/change-org',
+        '/user/join-org',
         '/user/logout',
         '/user/terms',
         '/user/delete-account',

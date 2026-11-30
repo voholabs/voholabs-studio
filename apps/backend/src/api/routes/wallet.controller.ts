@@ -43,6 +43,7 @@ import {
   WalletPlusCheckoutDto,
 } from '@gitroom/nestjs-libraries/dtos/wallet/wallet.dto';
 import { hasAccess } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
+import { BasePlanService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/base.plan.service';
 
 type OrgWithRole = Organization & { users?: { role?: string }[] };
 
@@ -489,7 +490,8 @@ export class WalletController {
 export class WalletWebhookController {
   constructor(
     private _billing: WalletBillingService,
-    private _plus: WalletPlusService
+    private _plus: WalletPlusService,
+    private _basePlan: BasePlanService
   ) {}
 
   @Post('/')
@@ -506,8 +508,10 @@ export class WalletWebhookController {
       throw new HttpException('Invalid signature', 400);
     }
     try {
-      // Plus events first (they never throw); everything else is a top-up.
+      // Base plan and Plus events first (they never throw); everything else
+      // is a top-up.
       return (
+        (await this._basePlan.handleEvent(event)) ||
         (await this._plus.handleEvent(event)) ||
         (await this._billing.handleEvent(event))
       );

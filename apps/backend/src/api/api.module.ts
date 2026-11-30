@@ -15,6 +15,7 @@ import {
   WalletController,
   WalletWebhookController,
 } from '@gitroom/backend/api/routes/wallet.controller';
+import { BasePlanController } from '@gitroom/backend/api/routes/base.plan.controller';
 import { StripeService } from '@gitroom/nestjs-libraries/services/stripe.service';
 import { PaymentController } from '@gitroom/backend/api/routes/payment.controller';
 import { PaymentService } from '@gitroom/nestjs-libraries/services/payment/payment.service';
@@ -106,6 +107,7 @@ const authenticatedController = [
   AdminController,
   MediaMeterController,
   WalletController,
+  BasePlanController,
   SkillsController,
   FlowsController,
   SharedUserFlowsController,

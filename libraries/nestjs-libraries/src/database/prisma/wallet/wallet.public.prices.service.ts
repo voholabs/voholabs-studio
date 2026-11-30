@@ -9,6 +9,10 @@ import {
   PlusOffer,
   WalletPlusService,
 } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.plus.service';
+import {
+  BasePlanOffer,
+  BasePlanService,
+} from '@gitroom/nestjs-libraries/database/prisma/subscriptions/base.plan.service';
 
 // How long one public price list is served before it is read again.
 export const PUBLIC_PRICES_TTL_MS = 60_000;
@@ -28,6 +32,8 @@ export interface PublicPrices {
   research: ResearchPrice[];
   // Plus, or null when it is not offered.
   plus: PlusOffer | null;
+  // The base plan (the app itself), or null when it is not offered.
+  base: BasePlanOffer | null;
 }
 
 // The price list for visitors who are not signed in: the same rows as the
@@ -40,7 +46,8 @@ export class WalletPublicPricesService {
     private _wallet: WalletService,
     private _integrations: IntegrationManager,
     private _research: WalletResearchPricesService,
-    private _plus: WalletPlusService
+    private _plus: WalletPlusService,
+    private _basePlan: BasePlanService
   ) {}
 
   prices(): Promise<PublicPrices> {
@@ -56,17 +63,19 @@ export class WalletPublicPricesService {
   }
 
   private async load(): Promise<PublicPrices> {
-    const [sections, rules, currency, research, rates, plus] = await Promise.all([
-      this._wallet.priceSections(),
-      this._wallet.topUpRules().catch(() => null),
-      this._wallet.currency().catch(() => null),
-      this._research
-        .prices()
-        .then((r) => r.groups)
-        .catch((): ResearchPrice[] => []),
-      this._wallet.rates().catch(() => null),
-      this._plus.offer(),
-    ]);
+    const [sections, rules, currency, research, rates, plus, base] =
+      await Promise.all([
+        this._wallet.priceSections(),
+        this._wallet.topUpRules().catch(() => null),
+        this._wallet.currency().catch(() => null),
+        this._research
+          .prices()
+          .then((r) => r.groups)
+          .catch((): ResearchPrice[] => []),
+        this._wallet.rates().catch(() => null),
+        this._plus.offer(),
+        this._basePlan.offer(),
+      ]);
     return {
       currency,
       creditsPerUnit: rules?.creditsPerUnit ?? null,
@@ -78,6 +87,7 @@ export class WalletPublicPricesService {
       channels: this._integrations.socialProviders(),
       research,
       plus,
+      base,
     };
   }
 }

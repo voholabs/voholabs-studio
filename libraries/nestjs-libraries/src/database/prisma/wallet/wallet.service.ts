@@ -73,6 +73,24 @@ export const PLUS = {
   launchAt: 'plus_launch_at',
 } as const;
 
+// The base plan's numbers (BasePlanService), all in BillingSetting. Without
+// the prices, the currency, the trial days or the slack hours, the base plan is
+// not offered. Prices are in the smallest unit of `currency`, which is the base
+// plan's own (it has its own Stripe customer, apart from the wallet's).
+export const BASE = {
+  monthlyPrice: 'base_monthly_price',
+  annualPrice: 'base_annual_price',
+  currency: 'base_currency',
+  // Days of the Stripe trial a new workspace gets; 0 is no trial.
+  trialDays: 'base_trial_days',
+  // Hours a paid span or a trial is kept open past its end, so a renewal
+  // whose webhook is late does not close the app.
+  slackHours: 'base_slack_hours',
+  // Optional: a Stripe payment method configuration for the base Checkout
+  // (card on, wallets and Link off). Unset, Checkout asks for cards only.
+  paymentMethodConfiguration: 'base_payment_method_configuration',
+} as const;
+
 // Stripe subscription statuses that keep Plus on (until the paid span ends).
 // past_due and unpaid are a renewal that has not been paid, so they do not.
 export const PLUS_ACTIVE_STATUSES = ['active', 'trialing'];

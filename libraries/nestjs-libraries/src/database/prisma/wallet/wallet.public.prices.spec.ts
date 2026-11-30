@@ -14,6 +14,10 @@ jest.mock(
   '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.plus.service',
   () => ({ WalletPlusService: class {} })
 );
+jest.mock(
+  '@gitroom/nestjs-libraries/database/prisma/subscriptions/base.plan.service',
+  () => ({ BasePlanService: class {} })
+);
 
 import {
   PUBLIC_PRICES_TTL_MS,
@@ -54,10 +58,19 @@ const PLUS_OFFER = {
   ],
 };
 
+const BASE_OFFER = {
+  currency: 'GBP',
+  monthly: 900,
+  yearly: 5900,
+  trialDays: 7,
+  trialLimits: { channels: 10, postsPerMonth: 100 },
+};
+
 const build = (
   overrides: Record<string, any> = {},
   research: Record<string, any> = {},
-  plusOffer: any = PLUS_OFFER
+  plusOffer: any = PLUS_OFFER,
+  baseOffer: any = BASE_OFFER
 ) => {
   const wallet = {
     priceSections: jest.fn(async () => SECTIONS),
@@ -79,6 +92,7 @@ const build = (
     ...overrides,
   };
   const plus = { offer: jest.fn(async () => plusOffer) };
+  const basePlan = { offer: jest.fn(async () => baseOffer) };
   const integrations = {
     socialProviders: jest.fn(() => [
       { identifier: 'x', name: 'X' },
@@ -95,7 +109,8 @@ const build = (
       wallet as any,
       integrations as any,
       researchPrices as any,
-      plus as any
+      plus as any,
+      basePlan as any
     ),
   };
 };
@@ -117,6 +132,7 @@ describe('WalletPublicPricesService', () => {
       ],
       research: RESEARCH,
       plus: PLUS_OFFER,
+      base: BASE_OFFER,
     });
   });
 
@@ -138,6 +154,11 @@ describe('WalletPublicPricesService', () => {
   it('shows no Plus when it is not offered', async () => {
     const { service } = build({}, {}, null);
     expect(await service.prices()).toMatchObject({ plus: null });
+  });
+
+  it('shows no base plan when it is not offered', async () => {
+    const { service } = build({}, {}, PLUS_OFFER, null);
+    expect(await service.prices()).toMatchObject({ base: null });
   });
 
   it('still lists prices without the research data', async () => {

@@ -55,6 +55,8 @@ const self = async (
     {} as any,
     {} as any,
     walletService as any,
+    {} as any,
+    {} as any,
     {} as any
   );
   const organization: any = {
@@ -236,6 +238,8 @@ describe('GET /user/organizations', () => {
       {} as any,
       {} as any,
       {} as any,
+      {} as any,
+      {} as any,
       {} as any
     );
     const answer = await controller.getOrgs({ id: 'user-1' } as any);
@@ -245,5 +249,91 @@ describe('GET /user/organizations', () => {
       'subscription',
       'users',
     ]);
+  });
+});
+
+describe('deleting an account or a workspace cancels its billing first', () => {
+  const setup = (fail?: 'payment' | 'base' | 'plus') => {
+    const calls: string[] = [];
+    const step = (name: string) =>
+      jest.fn(async (orgId: string) => {
+        calls.push(`${name}:${orgId}`);
+        if (fail === name) throw new Error('stripe down');
+        return { cancelled: [] as string[] };
+      });
+    const payment = { cancelAllSubscriptions: step('payment') };
+    const basePlan = { cancelForDeletion: step('base') };
+    const plusService = { cancelForDeletion: step('plus') };
+    const users = {
+      getOrgsToDeleteForAccount: jest.fn(async () => [{ id: 'org-own' }]),
+      deleteAccount: jest.fn(async () => {
+        calls.push('scrub');
+        return { deletedOrgs: [] as any[] };
+      }),
+      getOrgToDelete: jest.fn(async () => ({ id: 'org-1' })),
+      deleteOrganization: jest.fn(async () => {
+        calls.push('delete-org');
+      }),
+    };
+    const wallet = { balance: jest.fn(async () => 0) };
+    const controller = new UsersController(
+      {} as any,
+      payment as any,
+      {} as any,
+      {} as any,
+      users as any,
+      {} as any,
+      wallet as any,
+      {} as any,
+      basePlan as any,
+      plusService as any
+    );
+    const response: any = {
+      header: jest.fn(),
+      cookie: jest.fn(),
+      clearCookie: jest.fn(),
+      status: jest.fn(() => ({ send: jest.fn() })),
+    };
+    return { controller, calls, users, payment, basePlan, plusService, response };
+  };
+  const req: any = { cookies: {}, headers: {} };
+
+  it('cancels the payment provider, the base plan and Plus of each workspace that goes, then scrubs', async () => {
+    const { controller, calls, response } = setup();
+    await controller.deleteAccount({ id: 'user-1' } as any, req, response);
+    expect(calls).toEqual(['payment:org-own', 'base:org-own', 'plus:org-own', 'scrub']);
+  });
+
+  it('only cancels for the workspaces deleted with the account', async () => {
+    const { controller, users, basePlan, plusService, response } = setup();
+    users.getOrgsToDeleteForAccount.mockResolvedValue([]);
+    await controller.deleteAccount({ id: 'user-1' } as any, req, response);
+    expect(basePlan.cancelForDeletion).not.toHaveBeenCalled();
+    expect(plusService.cancelForDeletion).not.toHaveBeenCalled();
+    expect(users.deleteAccount).toHaveBeenCalled();
+  });
+
+  for (const fail of ['payment', 'base', 'plus'] as const) {
+    it(`refuses the deletion and scrubs nothing when the ${fail} cancel fails`, async () => {
+      const { controller, users, response } = setup(fail);
+      await expect(
+        controller.deleteAccount({ id: 'user-1' } as any, req, response)
+      ).rejects.toThrow('Could not cancel your subscription');
+      expect(users.deleteAccount).not.toHaveBeenCalled();
+    });
+  }
+
+  it('cancels the same three before a workspace is deleted on its own', async () => {
+    const { controller, calls } = setup();
+    await controller.deleteOrganization({ id: 'user-1' } as any, { id: 'org-1' } as any, req);
+    expect(calls).toEqual(['payment:org-1', 'base:org-1', 'plus:org-1', 'delete-org']);
+  });
+
+  it('refuses to delete a workspace when Stripe fails', async () => {
+    const { controller, users } = setup('base');
+    await expect(
+      controller.deleteOrganization({ id: 'user-1' } as any, { id: 'org-1' } as any, req)
+    ).rejects.toThrow('Could not cancel your subscription');
+    expect(users.deleteOrganization).not.toHaveBeenCalled();
   });
 });

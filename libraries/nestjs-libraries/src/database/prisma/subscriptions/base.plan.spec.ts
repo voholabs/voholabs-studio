@@ -1372,6 +1372,52 @@ describe('plan', () => {
   });
 });
 
+describe('cancelForDeletion', () => {
+  const window = (status: string) =>
+    subscription({ id: 'sub_w', status, metadata: { ...BASE_META, trial: '0', window: '1' } });
+
+  it('cancels a trial, a paid plan, a window subscription and a failed payment at once, charging and refunding nothing', async () => {
+    for (const sub of [
+      subscription({ status: 'trialing' }),
+      subscription({ status: 'active', latest_invoice: { id: 'in_9', amount_paid: 900 } }),
+      window('trialing'),
+      subscription({ status: 'past_due' }),
+      subscription({ status: 'unpaid' }),
+      subscription({ status: 'incomplete' }),
+    ]) {
+      const { service, stripe, stripeState } = build({ baseCustomerId: 'cus_b1' });
+      stripeState.list = [sub, subscription({ id: 'sub_old', status: 'canceled' })];
+      expect(await service.cancelForDeletion('org-1')).toEqual({ cancelled: [sub.id] });
+      expect(stripe.subscriptions.list).toHaveBeenCalledWith({
+        customer: 'cus_b1',
+        status: 'all',
+        limit: 20,
+      });
+      expect(stripe.subscriptions.cancel).toHaveBeenCalledTimes(1);
+      expect(stripe.subscriptions.cancel).toHaveBeenCalledWith(sub.id, {
+        cancellation_details: { comment: 'account_deleted' },
+      });
+      expect(stripe.refunds.create).not.toHaveBeenCalled();
+    }
+  });
+
+  it('does nothing for a workspace without a base customer, or without wallet payments', async () => {
+    const none = build();
+    expect(await none.service.cancelForDeletion('org-1')).toEqual({ cancelled: [] });
+    expect(none.stripe.subscriptions.list).not.toHaveBeenCalled();
+    delete process.env.WALLET_STRIPE_SECRET_KEY;
+    const off = build({ baseCustomerId: 'cus_b1' });
+    expect(await off.service.cancelForDeletion('org-1')).toEqual({ cancelled: [] });
+    expect(off.stripe.subscriptions.cancel).not.toHaveBeenCalled();
+  });
+
+  it('throws when Stripe fails, so the deletion stops', async () => {
+    const { service, stripe } = build({ baseCustomerId: 'cus_b1' });
+    stripe.subscriptions.cancel.mockRejectedValue(new Error('stripe down'));
+    await expect(service.cancelForDeletion('org-1')).rejects.toThrow('stripe down');
+  });
+});
+
 describe('billingPortal and releaseCards', () => {
   it('opens the portal on the card update for a workspace with a plan', async () => {
     const { service, stripe } = build({

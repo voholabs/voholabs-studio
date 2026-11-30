@@ -58,6 +58,8 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.service';
 import dayjs from 'dayjs';
 import { AgentConnectionService } from '@gitroom/nestjs-libraries/database/prisma/agent-connections/agent-connection.service';
+import { BasePlanService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/base.plan.service';
+import { WalletPlusService } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.plus.service';
 
 // The organization from the request carries the user's own membership.
 const isOrgAdmin = (organization?: Organization) =>
@@ -75,8 +77,28 @@ export class UsersController {
     private _userService: UsersService,
     private _trackService: TrackService,
     private _walletService: WalletService,
-    private _agentConnectionService: AgentConnectionService
+    private _agentConnectionService: AgentConnectionService,
+    private _basePlanService: BasePlanService,
+    private _plusService: WalletPlusService
   ) {}
+
+  // Billing of a workspace that is being deleted is cancelled first: the
+  // payment provider of its subscription row, its base plan and its Plus at
+  // Stripe. Once it is deleted there is no way to retry a failed
+  // cancellation, so a failure stops the deletion.
+  private async cancelBilling(organizationId: string) {
+    try {
+      await this._paymentService.cancelAllSubscriptions(organizationId);
+      await this._basePlanService.cancelForDeletion(organizationId);
+      await this._plusService.cancelForDeletion(organizationId);
+    } catch (err) {
+      console.log(err);
+      throw new HttpException(
+        'Could not cancel your subscription, please try again or contact support',
+        400
+      );
+    }
+  }
 
   // Whether an AI agent has reached the MCP for this workspace yet, for the
   // connect-agent panel's live status.
@@ -522,21 +544,15 @@ export class UsersController {
     }
 
     // Cancel billing before scrubbing the account — once the account is
-    // deleted there is no way to retry a failed cancellation
+    // deleted there is no way to retry a failed cancellation. Only the
+    // workspaces that go with the account: one with another super admin
+    // stays, and so does its billing.
     const ownedOrgs = await this._userService.getOrgsToDeleteForAccount(
       user.id
     );
 
     for (const org of ownedOrgs) {
-      try {
-        await this._paymentService.cancelAllSubscriptions(org.id);
-      } catch (err) {
-        console.log(err);
-        throw new HttpException(
-          'Could not cancel your subscription, please try again or contact support',
-          400
-        );
-      }
+      await this.cancelBilling(org.id);
     }
 
     await this._userService.deleteAccount(user.id);
@@ -570,15 +586,7 @@ export class UsersController {
 
     // Cancel billing before deleting — once the organization is deleted
     // there is no way to retry a failed cancellation
-    try {
-      await this._paymentService.cancelAllSubscriptions(org.id);
-    } catch (err) {
-      console.log(err);
-      throw new HttpException(
-        'Could not cancel your subscription, please try again or contact support',
-        400
-      );
-    }
+    await this.cancelBilling(org.id);
 
     await this._userService.deleteOrganization(user.id, org.id);
   }

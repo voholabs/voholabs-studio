@@ -2278,6 +2278,53 @@ describe('A plan expiry takes only what is left of its own grant', () => {
   });
 });
 
+describe('Plus when the workspace is deleted', () => {
+  const listed = (b: ReturnType<typeof build>, data: any[]) =>
+    ((b.stripe.subscriptions as any).list = jest.fn(async () => ({ data })));
+
+  it('cancels every open Plus subscription of the wallet customer at once', async () => {
+    const b = build();
+    b.setWallet(plusWallet());
+    const list = listed(b, [
+      baseSubscription({ id: 'sub_1', status: 'active' }),
+      baseSubscription({ id: 'sub_2', status: 'past_due' }),
+      baseSubscription({ id: 'sub_3', status: 'canceled' }),
+      // Not Plus: a subscription of something else on the same customer.
+      baseSubscription({ id: 'sub_4', metadata: { service: 'studio', kind: 'base' } }),
+    ]);
+    expect(await b.plus.cancelForDeletion('org-1')).toEqual({
+      cancelled: ['sub_1', 'sub_2'],
+    });
+    expect(list).toHaveBeenCalledWith({ customer: 'cus_1', status: 'all', limit: 20 });
+    expect(b.stripe.subscriptions.cancel).toHaveBeenCalledTimes(2);
+    expect(b.stripe.subscriptions.cancel).toHaveBeenCalledWith('sub_1', {
+      cancellation_details: { comment: 'account_deleted' },
+    });
+    // At once, not at the period's end.
+    expect(b.stripe.subscriptions.update).not.toHaveBeenCalled();
+  });
+
+  it('does nothing without a wallet customer or without wallet payments', async () => {
+    const b = build();
+    b.setWallet({ frozenAt: null });
+    listed(b, []);
+    expect(await b.plus.cancelForDeletion('org-1')).toEqual({ cancelled: [] });
+    delete process.env.WALLET_STRIPE_SECRET_KEY;
+    b.setWallet(plusWallet());
+    expect(await b.plus.cancelForDeletion('org-1')).toEqual({ cancelled: [] });
+    expect((b.stripe.subscriptions as any).list).not.toHaveBeenCalled();
+    expect(b.stripe.subscriptions.cancel).not.toHaveBeenCalled();
+  });
+
+  it('throws when Stripe fails, so the deletion stops', async () => {
+    const b = build();
+    b.setWallet(plusWallet());
+    listed(b, [baseSubscription({ status: 'active' })]);
+    b.stripe.subscriptions.cancel.mockRejectedValue(new Error('stripe down'));
+    await expect(b.plus.cancelForDeletion('org-1')).rejects.toThrow('stripe down');
+  });
+});
+
 describe('One Plus subscription at a time', () => {
   const checkout = (b: ReturnType<typeof build>) =>
     b.plus.createCheckout({

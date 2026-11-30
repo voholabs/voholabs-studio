@@ -715,6 +715,40 @@ export class WalletPlusService {
     await this.syncSubscription(wallet.plusSubscriptionId);
   }
 
+  // The workspace is being deleted: every Plus subscription of its wallet's
+  // Stripe customer that has not ended is cancelled now (not at the period's
+  // end), so nothing is charged again. Nothing is refunded. Throws when Stripe
+  // fails, so the deletion stops and can be tried again.
+  async cancelForDeletion(organizationId: string) {
+    if (!walletPaymentsEnabled()) {
+      return { cancelled: [] as string[] };
+    }
+    const wallet = await this._wallet.getWallet(organizationId);
+    if (!wallet?.stripeCustomerId?.startsWith('cus_')) {
+      return { cancelled: [] as string[] };
+    }
+    const list = await this._billing.stripe.subscriptions.list({
+      customer: wallet.stripeCustomerId,
+      status: 'all',
+      limit: 20,
+    });
+    const open = list.data.filter(
+      (subscription) =>
+        subscription.metadata?.service === SERVICE &&
+        subscription.metadata?.kind === KIND &&
+        PLUS_OPEN_STATUSES.includes(subscription.status)
+    );
+    for (const subscription of open) {
+      await this._billing.stripe.subscriptions.cancel(subscription.id, {
+        cancellation_details: { comment: 'account_deleted' },
+      });
+      this._logger.log(
+        `Plus subscription ${subscription.id} of ${organizationId} cancelled: the workspace is being deleted`
+      );
+    }
+    return { cancelled: open.map((subscription) => subscription.id) };
+  }
+
   // A Plus event from the wallet's Stripe webhook, or undefined when the
   // event is not about Plus (WalletBillingService handles the rest). Never
   // throws: a failure is logged and alerted, and the next event or the

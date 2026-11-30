@@ -651,6 +651,30 @@ export class BasePlanService {
     return { url: session.url };
   }
 
+  // The workspace is being deleted: every base subscription of its base
+  // customer that has not ended (a trial, the paid plan, a free window's, a
+  // failed payment) is cancelled now, so nothing is charged. Nothing is
+  // refunded. Throws when Stripe fails, so the deletion stops and can be
+  // tried again.
+  async cancelForDeletion(organizationId: string) {
+    if (!walletPaymentsEnabled()) {
+      return { cancelled: [] as string[] };
+    }
+    const org = await this._repository.organization(organizationId);
+    const open = (await this.subscriptionsOf(org?.baseCustomerId)).filter(
+      (subscription) => OPEN_STATUSES.includes(subscription.status)
+    );
+    for (const subscription of open) {
+      await this._billing.stripe.subscriptions.cancel(subscription.id, {
+        cancellation_details: { comment: 'account_deleted' },
+      });
+      this._logger.log(
+        `Base subscription ${subscription.id} of ${organizationId} cancelled: the workspace is being deleted`
+      );
+    }
+    return { cancelled: open.map((subscription) => subscription.id) };
+  }
+
   // Gives up every card the workspace has claimed, so it can pay for another
   // workspace. Returns how many were released.
   async releaseCards(organizationId: string) {

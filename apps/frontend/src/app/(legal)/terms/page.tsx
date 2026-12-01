@@ -64,7 +64,7 @@ export default function TermsPage() {
             cancel. A new workspace starts with a 7-day free trial, which needs
             a card. Cancel before the trial ends and nothing is charged.
             Accounts opened before the Studio plan can use Studio without paying
-            until 1 January 2027, once a card is added.
+            until 1 January 2027. No card is needed before that date.
           </>,
           <>
             Without an active subscription, or without a card where one is
@@ -263,17 +263,16 @@ export default function TermsPage() {
             <>
               <strong>Accounts opened before the Studio plan.</strong>{' '}
               Workspaces that existed before the Studio plan was introduced can
-              use Studio without paying until 1 January 2027, but only with a
-              card on file. Until a card is added, the workspace stops as
-              described above. Adding the card starts the Studio plan
-              subscription: nothing is charged before 1 January 2027, and the
-              first payment is taken on that date unless you cancel. A card
-              added less than two days before that date is charged when it is
-              added. If you cancel before 1 January 2027, nothing is charged and
-              the workspace stops at once, until a card is added again; it can
-              still be used without paying until that date once a card is back.
-              From 1 January 2027 these workspaces need an active subscription
-              like any other workspace. They do not get the 7-day free trial.
+              use Studio without paying until 1 January 2027. No card is needed
+              before that date. You can add a card earlier if you want to: that
+              starts the Studio plan subscription, nothing is charged before 1
+              January 2027, and the first payment is taken on that date unless
+              you cancel. A card added less than two days before that date is
+              charged when it is added. If you cancel before 1 January 2027,
+              nothing is charged and the workspace can still be used without
+              paying until that date. From 1 January 2027 these workspaces need
+              an active subscription like any other workspace. They do not get
+              the 7-day free trial.
             </>,
             <>
               <strong>Price changes.</strong> We may change the price of the

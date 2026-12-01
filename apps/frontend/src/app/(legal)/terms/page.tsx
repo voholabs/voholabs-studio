@@ -63,8 +63,8 @@ export default function TermsPage() {
             Studio is a paid subscription, billed monthly or yearly until you
             cancel. A new workspace starts with a 7-day free trial, which needs
             a card. Cancel before the trial ends and nothing is charged.
-            Accounts opened before the Studio plan can use Studio without
-            paying until 1 January 2027, once a card is added.
+            Accounts opened before the Studio plan can use Studio without paying
+            until 1 January 2027, once a card is added.
           </>,
           <>
             Without an active subscription, or without a card where one is
@@ -236,16 +236,16 @@ export default function TermsPage() {
             <>
               <strong>A workspace without a subscription stops.</strong> When a
               workspace has no active subscription, or has no card where one is
-              needed (see below), the app, the public API and
-              the MCP connection answer that payment is required, apart from
-              what is needed to subscribe, update a card, manage Plus, switch
-              workspace, close the account or sign out. Nothing is deleted:
-              channels, posts, media, the brief and settings stay. Posts that
-              come due while the workspace has no subscription fail. They show
-              as failed in the calendar, are not sent later, and can be
-              rescheduled after you subscribe. Posts scheduled for a date after
-              the workspace has an active subscription again go out as planned.
-              Section 11 still applies to the account.
+              needed (see below), the app, the public API and the MCP connection
+              answer that payment is required, apart from what is needed to
+              subscribe, update a card, manage Plus, switch workspace, close the
+              account or sign out. Nothing is deleted: channels, posts, media,
+              the brief and settings stay. Posts that come due while the
+              workspace has no subscription fail. They show as failed in the
+              calendar, are not sent later, and can be rescheduled after you
+              subscribe. Posts scheduled for a date after the workspace has an
+              active subscription again go out as planned. Section 11 still
+              applies to the account.
             </>,
             <>
               <strong>One card, one account.</strong> A card can pay for the
@@ -1030,11 +1030,9 @@ export default function TermsPage() {
         <p>
           We may update these terms. The date at the top of this page shows when
           they last changed. We will email account holders about any material
-          change at least 14 days before it takes effect, unless the change is
-          needed sooner for legal or security reasons or to reflect a change
-          made by a platform. If you keep using the service after a change takes
-          effect, you accept the updated terms. If you do not accept them, stop
-          using the service and ask us to close your account.
+          change. If you keep using the service after a change takes effect, you
+          accept the updated terms. If you do not accept them, stop using the
+          service and ask us to close your account.
         </p>
       </LegalSection>
 

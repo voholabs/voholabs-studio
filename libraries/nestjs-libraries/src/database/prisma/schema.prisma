@@ -207,6 +207,9 @@ model User {
 
 // Addresses of accounts we closed for abuse. Sign-up and sign-in refuse
 // them (UsersService.assertNotBanned). No link to User: the user row is gone.
+// `email` is either one address (name@example.com, matched ignoring case) or
+// a whole domain written with a leading `@` (@example.com), which covers every
+// address at exactly that domain, not its subdomains or its parent domain.
 model BannedEmail {
   id        String   @id @default(uuid())
   email     String   @unique

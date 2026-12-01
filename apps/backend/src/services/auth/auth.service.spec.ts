@@ -59,6 +59,9 @@ const make = (opts: { provider?: any; organizations?: any } = {}) => {
     activated: false,
   };
   const users = {
+    // No address is banned here; the ban itself is covered in
+    // users.repository.spec.ts.
+    assertNotBanned: jest.fn(async () => undefined),
     getUserById: jest.fn(async (id: string) => (id === user.id ? user : null)),
     getUserByEmail: jest.fn(async (email: string) =>
       email === user.email ? user : null

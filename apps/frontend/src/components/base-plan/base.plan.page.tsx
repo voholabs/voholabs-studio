@@ -413,7 +413,7 @@ const PaywallBody: FC<{
             trial={false}
             firstChargeAt={plan?.firstChargeAt}
           />
-          <NothingDeleted card={true} />
+          <NothingDeleted card />
         </>
       );
 

@@ -290,12 +290,15 @@ export const BasePlanBlock: FC = () => {
       {plan.state === 'window' && !plan.windowSubscribed && (
         <>
           <div className="text-[14px] leading-[1.55]">
-            {plan.cardNeededFrom &&
-              `${t(
-                'base_plan_block_card_by',
-                'Add a card by {{date}} to keep using this workspace.',
-                { date: date(plan.cardNeededFrom) }
-              )} `}
+            {plan.cardNeededFrom && (
+              <>
+                {t(
+                  'base_plan_block_card_by',
+                  'Add a card by {{date}} to keep using this workspace.',
+                  { date: date(plan.cardNeededFrom) }
+                )}{' '}
+              </>
+            )}
             {plan.endsAt
               ? t(
                   'base_plan_block_window',

@@ -59,14 +59,8 @@ export const paywallEnabled = () => process.env.PAYWALL_ENFORCED === 'true';
 // Unset, or not a date: from the moment the paywall is on. Set to a later
 // moment, it holds the rule back until then. Read from the environment, like
 // the paywall itself, because the access gate is synchronous.
-export const windowCardRequiredFrom = () => {
-  const value = process.env.WINDOW_CARD_REQUIRED_FROM;
-  if (!value) {
-    return null;
-  }
-  const date = dayjs(value);
-  return date.isValid() ? date.toDate() : null;
-};
+export const windowCardRequiredFrom = () =>
+  periodEndOf(process.env.WINDOW_CARD_REQUIRED_FROM);
 
 // Tiers that are the scheduler only, never the legacy paid plan.
 export const SCHEDULER_TIERS = ['TRIAL', 'BASE'];
@@ -225,7 +219,9 @@ const cardExemptionApplies: Record<
 
 // The exemptions that count. Taking a name out of this list makes those
 // workspaces add a card like everyone else (the paywall offers them the
-// base plan's Checkout).
+// base plan's Checkout), and lets the base plan's Stripe sync write over
+// their row once they do (BasePlanService.record): for `legacy` that
+// includes the `apex-stripe` rows the website grants.
 export const CARD_EXEMPTIONS: CardExemption[] = [
   'rowless',
   'noEnd',
@@ -264,13 +260,17 @@ export const needsCard = (org?: AccessOrganization | null, now = new Date()) => 
 
 // When a workspace that is open without a card will need one, if the rule is
 // held back to a later moment (`windowCardRequiredFrom`) and the workspace
-// would need it then. Null otherwise.
+// would need it then: its row still open at that moment. Null otherwise.
 export const cardNeededFrom = (
   org?: AccessOrganization | null,
   now = new Date()
 ) => {
   const from = windowCardRequiredFrom();
-  return from && from.getTime() > now.getTime() && needsCard(org, from)
+  const end = org?.subscription?.cancelAt;
+  return from &&
+    from.getTime() > now.getTime() &&
+    (!end || dayjs(end).isAfter(from)) &&
+    needsCard(org, from)
     ? from
     : null;
 };

@@ -494,7 +494,7 @@ describe('a card on file for a workspace open by its row', () => {
 
   it('waits for a later WINDOW_CARD_REQUIRED_FROM, and says when', () => {
     process.env.PAYWALL_ENFORCED = 'true';
-    const from = future();
+    const from = dayjs().add(1, 'day').toDate();
     process.env.WINDOW_CARD_REQUIRED_FROM = from.toISOString();
     for (const shape of shapes) {
       expect([shape.name, canUseApp(shape.org)]).toEqual([shape.name, shape.open]);
@@ -506,6 +506,14 @@ describe('a card on file for a workspace open by its row', () => {
       // From that moment on it is needed.
       expect(needsCard(shape.org, dayjs(from).add(1, 'minute').toDate())).toBe(shape.needs);
     }
+  });
+
+  it('says nothing for a window that ends before the card is needed', () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    process.env.WINDOW_CARD_REQUIRED_FROM = dayjs().add(10, 'day').toISOString();
+    expect(cardNeededFrom({ subscription: window() })).toBeNull();
+    const longer = { subscription: row({ subscriptionTier: 'BASE', cancelAt: dayjs().add(20, 'day').toDate() }) };
+    expect(cardNeededFrom(longer)).toEqual(windowCardRequiredFrom());
   });
 
   it('reads the date only when it is one', () => {

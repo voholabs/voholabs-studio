@@ -243,6 +243,7 @@ beforeEach(() => {
   delete process.env.STRIPE_SECRET_KEY;
   delete process.env.TRIAL_MAX_CHANNELS;
   delete process.env.TRIAL_POSTS_PER_MONTH;
+  delete process.env.WINDOW_CARD_REQUIRED_FROM;
   (walletAlert as jest.Mock).mockClear();
 });
 

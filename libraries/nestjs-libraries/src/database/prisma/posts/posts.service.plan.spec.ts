@@ -190,6 +190,9 @@ describe('the trial post cap in createPost', () => {
 
 describe('organizationCanPublish', () => {
   const original = process.env.PAYWALL_ENFORCED;
+  beforeEach(() => {
+    delete process.env.WINDOW_CARD_REQUIRED_FROM;
+  });
   afterEach(() => {
     if (original === undefined) {
       delete process.env.PAYWALL_ENFORCED;

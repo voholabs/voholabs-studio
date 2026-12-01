@@ -129,6 +129,61 @@ describe('MediaService.assertStorage', () => {
   });
 });
 
+describe('MediaService.assertStorage on the scheduler-only plans', () => {
+  const future = new Date(Date.now() + 30 * 86_400_000);
+  const BASE_WINDOW = {
+    subscriptionTier: 'BASE',
+    cancelAt: new Date('2099-01-01T00:00:00Z'),
+    identifier: 'abcde',
+  };
+  const TRIAL = {
+    subscriptionTier: 'TRIAL',
+    cancelAt: future,
+    provider: 'studio-stripe',
+  };
+  const LEGACY_EXPIRED = {
+    subscriptionTier: 'ULTIMATE',
+    cancelAt: new Date(Date.now() - 86_400_000),
+  };
+
+  it.each([
+    ['an active BASE row', BASE_WINDOW],
+    ['an active TRIAL row', TRIAL],
+    ['an expired legacy row', LEGACY_EXPIRED],
+  ])('has %s pay from the wallet above the cap, as the free plan does', async (_name, subscription) => {
+    const { service, walletStorage } = build({
+      subscription,
+      liftsCap: true,
+      used: 3 * 1024 * MB,
+    });
+    await expect(service.assertStorage('org-1', 10 * MB)).resolves.toBe(undefined);
+    expect(walletStorage.payForUpload).toHaveBeenCalledWith('org-1', 10 * MB, {});
+  });
+
+  it.each([
+    ['an active BASE row', BASE_WINDOW],
+    ['an active TRIAL row', TRIAL],
+    ['an expired legacy row', LEGACY_EXPIRED],
+  ])('holds %s without a wallet to the free plan cap (413)', async (_name, subscription) => {
+    const { service, walletStorage } = build({
+      subscription,
+      used: pricing.FREE.storage_mb * MB - MB,
+    });
+    const refused = await service.assertStorage('org-1', 2 * MB).catch((err) => err);
+    expect(refused.getStatus()).toBe(413);
+    expect(walletStorage.payForUpload).not.toHaveBeenCalled();
+  });
+
+  it('never charges an active legacy row', async () => {
+    const { service, walletStorage } = build({
+      subscription: { subscriptionTier: 'ULTIMATE', cancelAt: null },
+      liftsCap: true,
+    });
+    await service.assertStorage('org-1', 10 * MB);
+    expect(walletStorage.payForUpload).not.toHaveBeenCalled();
+  });
+});
+
 describe('MediaService.storageUsage', () => {
   it('reports the plan cap for a free organization without a wallet', async () => {
     const { service } = build({ subscription: FREE_PLAN, used: 5 * MB });

@@ -27,6 +27,8 @@ import {
   PlusEarlyBird,
   PlusOffer,
 } from '@gitroom/frontend/components/plus/plus.types';
+import { BasePlanPublicCard } from '@gitroom/frontend/components/base-plan/base.plan.public';
+import { BasePlanOffer } from '@gitroom/frontend/components/base-plan/base.plan.types';
 
 // GET /public/prices
 export interface PublicPrices {
@@ -39,6 +41,8 @@ export interface PublicPrices {
   research?: WalletResearchPrice[];
   // The Plus offer; null when Plus is not offered.
   plus?: PlusOffer | null;
+  // The Studio plan; null when it is not offered.
+  base?: BasePlanOffer | null;
 }
 
 // For a signed-in workspace: its early bird (GET /wallet/plus, read by the
@@ -89,7 +93,7 @@ export const PublicPricing: FC<{
     </Link>
   ) : (
     <Link href="/auth" className={clsx(BTN_PRIMARY, 'shrink-0')}>
-      {t('pricing_start_free', 'Start free')}
+      {t('pricing_start_free', 'Start 7-day free trial')}
     </Link>
   );
 
@@ -133,6 +137,12 @@ export const PublicPricing: FC<{
           </div>
         </div>
 
+        {!!prices?.base && (
+          <section className="w-full max-w-[880px] self-center py-[12px]">
+            <BasePlanPublicCard offer={prices.base} signedIn={signedIn} />
+          </section>
+        )}
+
         {!!prices?.plus && !earlyBird?.plus && (
           <section className="w-full max-w-[880px] self-center py-[12px]">
             <PlusOfferCard
@@ -167,7 +177,10 @@ export const PublicPricing: FC<{
         <div className="mt-[20px] rounded-[12px] border border-newTableBorder bg-newBgColorInner p-[24px] flex flex-col sm:flex-row sm:items-center gap-[16px]">
           <div className="flex-1 flex flex-col gap-[4px]">
             <h2 className="text-[20px] font-[600]">
-              {t('pricing_cta_title_plus', 'Start free, get Plus when you need more')}
+              {t(
+                'pricing_cta_title_plus',
+                'Start with a 7-day free trial, get Plus when you need more'
+              )}
             </h2>
             <p className="text-[14px] text-textItemBlur">
               {t(

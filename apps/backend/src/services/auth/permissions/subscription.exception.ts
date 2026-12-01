@@ -6,7 +6,11 @@ import {
 } from '@nestjs/common';
 import { AuthorizationActions, Sections, SubscriptionException } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
 import {
+  AccessOrganization,
   paidFeatureMessage,
+  planSettingsPath,
+  planStateOf,
+  trialCapMessage,
   trialExpiredMessage,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 
@@ -19,7 +23,19 @@ export class SubscriptionExceptionFilter implements ExceptionFilter {
     const error: { section: Sections; action: AuthorizationActions } =
       exception.getResponse() as any;
 
-    const message = getErrorMessage(error);
+    // A trial's own caps (channels, posts a month) are not lifted by an
+    // upgrade inside the app: the message says what the limit is and the url
+    // is the Plan block. The organization is the one the auth middleware (or
+    // the public API's) put on the request.
+    const org = ctx.getRequest()?.org as AccessOrganization | undefined;
+    const trialCap =
+      (error.section === Sections.CHANNEL ||
+        error.section === Sections.POSTS_PER_MONTH) &&
+      planStateOf(org) === 'trial';
+
+    const message = trialCap
+      ? trialCapMessage(error.section as 'channel' | 'posts_per_month')
+      : getErrorMessage(error, org);
 
     // The trial is over: there is nothing to upgrade inside the app, so the
     // frontend moves the browser to the "trial ended" page instead of showing
@@ -52,24 +68,36 @@ export class SubscriptionExceptionFilter implements ExceptionFilter {
       return;
     }
 
+    // `section` names the refusal (a plan cap is `channel` or
+    // `posts_per_month`), so the app can word its dialog for it.
     response.status(status).json({
       statusCode: status,
       message,
+      section: error.section,
       url:
         process.env.FRONTEND_URL +
-        (isOnboarding ? '/launches' : isTrial ? '/trial-ended' : '/billing'),
+        (isOnboarding
+          ? '/launches'
+          : isTrial
+          ? '/trial-ended'
+          : trialCap
+          ? planSettingsPath
+          : '/billing'),
       ...(isTrial || isOnboarding ? { redirect: true } : {}),
     });
   }
 }
 
-const getErrorMessage = (error: {
-  section: Sections;
-  action: AuthorizationActions;
-}) => {
+const getErrorMessage = (
+  error: {
+    section: Sections;
+    action: AuthorizationActions;
+  },
+  org?: AccessOrganization
+) => {
   switch (error.section) {
     case Sections.TRIAL:
-      return trialExpiredMessage();
+      return trialExpiredMessage(org);
     case Sections.ONBOARDING:
       return 'Please finish setting up your account first.';
     case Sections.TERMS:

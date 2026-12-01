@@ -71,7 +71,7 @@ export const actionDescription = (
 // "per post", "per GB / month", "Free"
 export const tModel = (t: T, a: WalletPricedAction) => {
   const unit = unitLabel(t, a.unit);
-  if (a.billing === 'UNLOCK') return t('wallet_model_free', 'Free');
+  if (a.billing === 'UNLOCK') return t('wallet_model_free', 'Included');
   if (a.billing === 'MONTHLY')
     return t('wallet_model_monthly', 'per {{unit}} / month', { unit, ...raw });
   return t('wallet_model_per_use', 'per {{unit}}', { unit, ...raw });
@@ -105,7 +105,7 @@ export const tAllowance = (t: T, a: WalletPricedAction) => {
 
 export const tPrice = (t: T, f: WalletFormat, a: WalletPricedAction) =>
   a.billing === 'UNLOCK'
-    ? t('wallet_price_free', 'Free')
+    ? t('wallet_price_free', 'Included')
     : t('wallet_price_credits', '{{credits}} credits', {
         credits: f.credits(a.price),
         ...raw,

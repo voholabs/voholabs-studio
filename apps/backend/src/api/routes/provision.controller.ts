@@ -136,8 +136,12 @@ export class ProvisionController {
     if (body.revoke) {
       // Expires rather than deletes. A deleted subscription row reads as "no
       // subscription", which means unlimited on installs without billing.
-      await this._subscriptionService.removeWhitelistFromOrganization(
-        body.orgId
+      // Only the grant this endpoint writes ('apex-stripe') is expired: any
+      // other row (a base window, a base plan, a hand whitelist) stays as it
+      // is, and the answer is the same either way.
+      await this._subscriptionService.revokeByIdentifier(
+        body.orgId,
+        'apex-stripe'
       );
       return { orgId: body.orgId, access: false };
     }

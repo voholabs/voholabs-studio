@@ -213,7 +213,7 @@ describe('credit and price text', () => {
     expect(pricingModel(action({ billing: 'MONTHLY', unit: 'gb' }))).toBe(
       'per GB / month'
     );
-    expect(pricingModel(action({ billing: 'UNLOCK' }))).toBe('Free');
+    expect(pricingModel(action({ billing: 'UNLOCK' }))).toBe('Included');
   });
 
   it('describes the free allowance from the row', () => {

@@ -9,8 +9,17 @@ import { Injectable } from '@nestjs/common';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { CreateOrgUserDto } from '@gitroom/nestjs-libraries/dtos/auth/create.org.user.dto';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
-import { newTrialCancelAt } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
+import {
+  newTrialCancelAt,
+  paywallEnabled,
+  PLUS_WALLET_SELECT,
+  trialMaxChannels,
+} from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
+
+// It lives with the access helpers (trial.ts), so other repositories can
+// import it without loading this one.
+export { PLUS_WALLET_SELECT };
 
 @Injectable()
 export class OrganizationRepository {
@@ -74,8 +83,10 @@ export class OrganizationRepository {
             cancelAt: true,
             deletedAt: true,
             identifier: true,
+            provider: true,
           },
         },
+        wallet: PLUS_WALLET_SELECT,
       },
     });
   }
@@ -138,8 +149,10 @@ export class OrganizationRepository {
                 cancelAt: true,
                 deletedAt: true,
                 identifier: true,
+                provider: true,
               },
             },
+            wallet: PLUS_WALLET_SELECT,
           },
         },
       },
@@ -229,6 +242,7 @@ export class OrganizationRepository {
                 isLifetime: true,
                 period: true,
                 cancelAt: true,
+                provider: true,
               },
             },
           },
@@ -258,39 +272,44 @@ export class OrganizationRepository {
     });
   }
 
+  // The user's workspaces, oldest membership first (the id breaks a tie), so
+  // the default workspace of a user with several is the same on every
+  // request. Each carries the user's own membership as `users[0]`.
   async getOrgsByUserId(userId: string) {
-    return this._organization.model.organization.findMany({
+    const memberships = await this._userOrg.model.userOrganization.findMany({
       where: {
-        deletedAt: null,
-        users: {
-          some: {
-            userId,
-          },
+        userId,
+        organization: {
+          deletedAt: null,
         },
       },
-      include: {
-        users: {
-          where: {
-            userId,
-          },
-          select: {
-            disabled: true,
-            role: true,
-          },
-        },
-        subscription: {
-          select: {
-            subscriptionTier: true,
-            totalChannels: true,
-            isLifetime: true,
-            cancelAt: true,
-            deletedAt: true,
-            identifier: true,
-            createdAt: true,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: {
+        disabled: true,
+        role: true,
+        organization: {
+          include: {
+            subscription: {
+              select: {
+                subscriptionTier: true,
+                totalChannels: true,
+                isLifetime: true,
+                cancelAt: true,
+                deletedAt: true,
+                identifier: true,
+                provider: true,
+                createdAt: true,
+              },
+            },
+            wallet: PLUS_WALLET_SELECT,
           },
         },
       },
     });
+    return memberships.map(({ organization, disabled, role }) => ({
+      ...organization,
+      users: [{ disabled, role }],
+    }));
   }
 
   async getOrgById(id: string) {
@@ -313,8 +332,13 @@ export class OrganizationRepository {
             totalChannels: true,
             isLifetime: true,
             createdAt: true,
+            cancelAt: true,
+            deletedAt: true,
+            identifier: true,
+            provider: true,
           },
         },
+        wallet: PLUS_WALLET_SELECT,
       },
     });
   }
@@ -337,6 +361,7 @@ export class OrganizationRepository {
               subscriptionTier: true,
               period: true,
               identifier: true,
+              provider: true,
               totalChannels: true,
               isLifetime: true,
               cancelAt: true,
@@ -485,16 +510,27 @@ export class OrganizationRepository {
         apiKey: AuthService.fixedEncryption(makeSecureId(20)),
         allowTrial: true,
         isTrailing: true,
-        // Free trial: a whitelist entry that expires. Whitelisting an
-        // organization later is the same row with `cancelAt: null`.
+        // Every new workspace gets a row, so none is ever left without one.
+        // With the paywall on it is a TRIAL row that has already ended: the
+        // workspace starts on the plan page, and Checkout starts its trial.
+        // Otherwise it is a whitelist entry that expires (whitelisting it
+        // later is the same row with `cancelAt: null`).
         subscription: {
-          create: {
-            subscriptionTier: 'ULTIMATE',
-            totalChannels: 1000000,
-            period: 'MONTHLY',
-            identifier: makeId(5),
-            cancelAt: newTrialCancelAt(),
-          },
+          create: paywallEnabled()
+            ? {
+                subscriptionTier: 'TRIAL',
+                totalChannels: trialMaxChannels(),
+                period: 'MONTHLY',
+                identifier: makeId(5),
+                cancelAt: new Date(),
+              }
+            : {
+                subscriptionTier: 'ULTIMATE',
+                totalChannels: 1000000,
+                period: 'MONTHLY',
+                identifier: makeId(5),
+                cancelAt: newTrialCancelAt(),
+              },
         },
         users: {
           create: {

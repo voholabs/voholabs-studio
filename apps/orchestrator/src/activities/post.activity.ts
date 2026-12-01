@@ -1,5 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { providerNeedsPaidPlan } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
+import {
+  providerNeedsPaidPlan,
+} from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 import {
   BadBody,
   Disconnect,
@@ -143,6 +145,19 @@ export class PostActivity {
     private _walletBilling: WalletBillingService,
     private _walletPosts: WalletPostsService
   ) {}
+
+  // A workspace without a plan does not publish: a post that comes due then
+  // fails like any refused post (BadBody is not retried), whatever workflow
+  // version runs it, including posts already waiting when the plan ended.
+  // Checked before anything is charged.
+  private async assertCanPublish(integration: Integration) {
+    const refusal = await this._postService.organizationPublishRefusal(
+      integration.organizationId
+    );
+    if (refusal) {
+      throw new BadBody(integration.providerIdentifier, '', '', refusal);
+    }
+  }
 
   // A channel the free plan locks is open to a paid plan, or to a
   // pay-as-you-go workspace that pays per post from its wallet. Throws when
@@ -416,6 +431,8 @@ export class PostActivity {
     // dropped once all V108 executions have drained
     return withHeartbeat(() =>
       this.handleDisconnect(integration, async () => {
+        await this.assertCanPublish(integration);
+
         const getIntegration = this._integrationManager.getSocialIntegration(
           integration.providerIdentifier
         );
@@ -567,6 +584,7 @@ export class PostActivity {
     // before that changed, unless the wallet pays for them (checked again in
     // publishPaid, where the credits are taken).
     setHeartbeatDetails('plan and wallet check');
+    await this.assertCanPublish(integration);
     await this.paysFromWallet(integration);
 
     setHeartbeatDetails('update tags');

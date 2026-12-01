@@ -831,7 +831,7 @@ describe('WalletService.unfreeze and locked messages', () => {
       'Get Plus'
     );
     expect(await open.lockedProviderMessageFor('o', 'linkedin')).toBe(
-      'X is temporarily unavailable on the free plan.'
+      'X is temporarily unavailable on your plan.'
     );
   });
 });

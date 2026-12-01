@@ -49,6 +49,8 @@ import { UserFlowsRepository } from '@gitroom/nestjs-libraries/database/prisma/u
 import { UserFlowsService } from '@gitroom/nestjs-libraries/database/prisma/user-flows/user-flows.service';
 import { WalletBillingService } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.billing.service';
 import { WalletPlusService } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.plus.service';
+import { BasePlanService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/base.plan.service';
+import { BasePlanRepository } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/base.plan.repository';
 import { BriefRepository } from '@gitroom/nestjs-libraries/database/prisma/brief/brief.repository';
 import { BriefService } from '@gitroom/nestjs-libraries/database/prisma/brief/brief.service';
 import { BriefRevisionRepository } from '@gitroom/nestjs-libraries/database/prisma/brief/brief-revision.repository';
@@ -120,6 +122,8 @@ import { MediaMeterService } from '@gitroom/nestjs-libraries/database/prisma/med
     WalletResearchPricesService,
     WalletBillingService,
     WalletPlusService,
+    BasePlanService,
+    BasePlanRepository,
     WalletStorageService,
     WalletPostsService,
     WalletHousekeepingService,

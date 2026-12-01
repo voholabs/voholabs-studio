@@ -237,7 +237,7 @@ const WalletPopover: FC<{ wallet: WalletSummary; close: () => void }> = ({
             <span className={PILL_MUTED}>
               {wallet.frozen
                 ? t('wallet_on_hold', 'On hold')
-                : t('wallet_free_plan', 'Free plan')}
+                : t('wallet_free_plan', 'Studio plan')}
             </span>
           </div>
           <div className="flex items-baseline gap-[8px]">
@@ -251,7 +251,7 @@ const WalletPopover: FC<{ wallet: WalletSummary; close: () => void }> = ({
           <div className="text-[14px] leading-[1.5] text-newTextColor/80">
             {t(
               'wallet_free_explainer',
-              'Credits pay for pay-per-use features. Everything free stays free.'
+              'Credits pay for pay-per-use features. Everything in your plan stays included.'
             )}
           </div>
           <TopUpButton wallet={wallet} onClick={topUp} />
@@ -376,7 +376,10 @@ export const WalletHeader: FC = () => {
     ? t('wallet_aria_balance', 'Wallet, balance {{credits}} credits', {
         credits: f.credits(wallet.balance),
       })
-    : t('plus_wallet_aria_free', 'Wallet, free plan. Get Plus to unlock more.');
+    : t(
+        'plus_wallet_aria_free',
+        'Wallet, Studio plan. Get Plus to unlock more.'
+      );
 
   return (
     <>

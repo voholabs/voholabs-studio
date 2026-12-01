@@ -55,7 +55,7 @@ export const RequiredTerms: FC<{
           <div className="text-[14px] text-textItemBlur">
             {t(
               'terms_gate_subtitle',
-              'Voholabs Studio is now free. Please read the short version and agree to carry on.'
+              'Voholabs Studio is now a paid subscription. Please read the short version and agree to carry on.'
             )}
           </div>
         </div>
@@ -64,7 +64,7 @@ export const RequiredTerms: FC<{
           <li>
             {t(
               'terms_gate_point_risk',
-              'The service is free, provided as is, and you use it entirely at your own risk. We are not liable to you for anything that happens because you used it.'
+              'Studio is a paid subscription, billed monthly or yearly until you cancel. The service is provided as is, and you use it entirely at your own risk. We are not liable to you for anything that happens because you used it.'
             )}
           </li>
           <li>
@@ -82,13 +82,13 @@ export const RequiredTerms: FC<{
           <li>
             {t(
               'terms_gate_point_hosting',
-              'Studio is community hosted. There is no uptime or support commitment, and the free plan and its limits can change or end.'
+              'Studio is community hosted. There is no uptime or support commitment, and its features and limits can change.'
             )}
           </li>
           <li>
             {t(
               'terms_gate_point_business',
-              'Studio is for business use. If you need a provider that accepts liability or promises a service level, use a paid service that sells one, and insure your business.'
+              'Studio is for business use. If you need a provider that accepts liability or promises a service level, use a service that sells one, and insure your business.'
             )}
           </li>
         </ul>

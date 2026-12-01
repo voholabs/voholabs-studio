@@ -16,6 +16,7 @@ import {
   attachmentUrl,
   hostExternalAttachments,
   withPostLinks,
+  trialPostCapRefusal,
 } from '@gitroom/nestjs-libraries/chat/tools/post.write.shared';
 import { storeUrlAsMedia } from '@gitroom/nestjs-libraries/chat/tools/media.upload.helper';
 import { MediaDto } from '@gitroom/nestjs-libraries/dtos/media/media.dto';
@@ -71,5 +72,24 @@ describe('audio inside post content', () => {
     });
     expect(out).not.toContain('v.mp3');
     expect(out).toContain('p.png');
+  });
+});
+
+describe('trialPostCapRefusal', () => {
+  const capError = (section: string, status = 402) => ({
+    getStatus: () => status,
+    getResponse: () => ({ section, action: 'create' }),
+  });
+
+  it('turns the trial monthly post cap into one line with the cap', () => {
+    expect(trialPostCapRefusal(capError('posts_per_month'))).toBe(
+      'The trial allows 100 posts a month and this workspace has reached it. The limit lifts when the trial ends and the plan starts.'
+    );
+  });
+
+  it('leaves any other error alone', () => {
+    expect(trialPostCapRefusal(capError('channel'))).toBeUndefined();
+    expect(trialPostCapRefusal(capError('posts_per_month', 429))).toBeUndefined();
+    expect(trialPostCapRefusal(new Error('boom'))).toBeUndefined();
   });
 });

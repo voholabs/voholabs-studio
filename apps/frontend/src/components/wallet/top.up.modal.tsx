@@ -172,7 +172,7 @@ export const TopUpModal: FC<{ context?: string }> = ({ context }) => {
         <div className="text-[13px] text-textItemBlur max-w-[360px]">
           {t(
             'wallet_topup_not_available_body',
-            'Everything free stays free. You will be able to top up here soon.'
+            'Everything in your plan stays included. You will be able to top up here soon.'
           )}
         </div>
       </div>

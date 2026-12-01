@@ -9,12 +9,22 @@ import {
 import {
   MAX_POSTS_PER_CHANNEL_PER_DAY,
   postsPerChannelPerDayMessage,
+  pricing,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import {
+  canUseApp,
   hasAccess,
   paidOnlyChannelMessage,
+  paywallEnabled,
+  planEndedPostMessage,
+  planStateOf,
   providerNeedsPaidPlan,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
+import {
+  AuthorizationActions,
+  Sections,
+  SubscriptionException,
+} from '@gitroom/backend/services/auth/permissions/permission.exception.class';
 import {
   notEnoughCreditsMessage,
   WalletService,
@@ -275,6 +285,24 @@ export class PostsService {
     return hasAccess(
       await this._postRepository.organizationSubscription(orgId)
     );
+  }
+
+  // Whether a post of this workspace may go out when it comes due: always
+  // while the paywall is off, otherwise only while the workspace can use the
+  // app (an active row, or Plus active on its wallet).
+  async organizationCanPublish(orgId: string) {
+    return !(await this.organizationPublishRefusal(orgId));
+  }
+
+  // The same check, as the error a post that comes due gets when it may not
+  // go out (`planEndedPostMessage`, worded for the workspace's state), or
+  // null when it may.
+  async organizationPublishRefusal(orgId: string) {
+    if (!paywallEnabled()) {
+      return null;
+    }
+    const org = await this._postRepository.organizationPlanState(orgId);
+    return canUseApp(org) ? null : planEndedPostMessage(org);
   }
 
   searchForMissingThreeHoursPosts() {
@@ -1809,6 +1837,10 @@ export class PostsService {
     // request before anything is saved or charged.
     await this.assertChannelDailyLimit(orgId, body);
 
+    // A workspace in its trial has a monthly post cap, whichever way the post
+    // comes in (the app, the public API or an agent).
+    await this.assertTrialPostLimit(orgId, body);
+
     const postList = [];
     const batchId = uuidv4();
     for (const post of body.posts) {
@@ -1946,6 +1978,45 @@ export class PostsService {
       if (existing + day.adding > MAX_POSTS_PER_CHANNEL_PER_DAY) {
         throw new HttpException(postsPerChannelPerDayMessage(), 429);
       }
+    }
+  }
+
+  // The trial's posts a month (`pricing.TRIAL.posts_per_month`), counted the
+  // way PermissionsService counts them for the app and the public API routes
+  // (@CheckPolicies POSTS_PER_MONTH): scheduled or published posts from the
+  // row's last monthly anniversary, refused once the count reaches the cap.
+  // Here it also covers what has no route guard (agents over the MCP). Only
+  // for a workspace in its trial without Plus. Drafts and settings-only
+  // updates add nothing, and the groups saved again are left out of the count.
+  // A failed read leaves the post to the other checks rather than blocking it.
+  private async assertTrialPostLimit(orgId: string, body: CreatePostDto) {
+    if (body.type === 'draft' || body.type === 'update') {
+      return;
+    }
+    let org: Awaited<
+      ReturnType<PostsRepository['organizationPlanState']>
+    > | null;
+    try {
+      org = await this._postRepository.organizationPlanState(orgId);
+    } catch (err) {
+      console.error('Could not read the plan for the trial post cap:', err);
+      return;
+    }
+    if (planStateOf(org) !== 'trial' || !org?.subscription) {
+      return;
+    }
+    const createdAt = org.subscription.createdAt;
+    const totalMonthPast = Math.abs(dayjs(createdAt).diff(dayjs(), 'month'));
+    const count = await this._postRepository.countPostsFromDay(
+      orgId,
+      dayjs(createdAt).add(totalMonthPast, 'month').toDate(),
+      body.posts.map((post) => post.group).filter(Boolean)
+    );
+    if (count >= pricing.TRIAL.posts_per_month) {
+      throw new SubscriptionException({
+        section: Sections.POSTS_PER_MONTH,
+        action: AuthorizationActions.Create,
+      });
     }
   }
 

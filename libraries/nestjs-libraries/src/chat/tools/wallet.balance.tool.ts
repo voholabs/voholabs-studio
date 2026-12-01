@@ -135,7 +135,7 @@ walletTransactions lists the transaction history and walletPrices what things co
           const message = frozen
             ? 'This wallet is frozen. Contact support to use it again.'
             : !payAsYouGo
-            ? `This workspace is on the free plan. Plus opens X posting, research data and top-ups, with credits every month: ${plusUrl()}`
+            ? `This workspace is on the Studio plan, without Plus. Plus opens X posting, research data and top-ups, with credits every month: ${plusUrl()}`
             : !access.topUpAllowed
             ? `This workspace's credits keep working until they are used up. Top-ups need Plus: ${plusUrl()}`
             : short

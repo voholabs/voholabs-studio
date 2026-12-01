@@ -11,6 +11,7 @@ import { AuthorizationActions, Sections } from './permission.exception.class';
 import {
   hasAccess,
   isActiveSubscription,
+  isTrialSubscription,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 
 export type AppAbility = Ability<[AuthorizationActions, Sections]>;
@@ -33,9 +34,21 @@ export class PermissionsService {
     // An expired subscription (the free trial ran out) grants nothing: the tier
     // falls back to FREE and every quota below clamps to zero.
     const access = hasAccess({ subscription: loadSubscription });
-    const subscription = isActiveSubscription(loadSubscription)
+    const active = isActiveSubscription(loadSubscription)
       ? loadSubscription
       : null;
+
+    // A trial with Plus active is held to the base plan's limits, not the
+    // trial's caps: the base plan's quotas, and no cap on the row's channels.
+    const subscription =
+      isTrialSubscription(active) &&
+      (await this._walletService.hasPlus(orgId))
+        ? {
+            ...active,
+            subscriptionTier: 'BASE' as const,
+            totalChannels: pricing.BASE.channel,
+          }
+        : active;
 
     const tier =
       subscription?.subscriptionTier ||

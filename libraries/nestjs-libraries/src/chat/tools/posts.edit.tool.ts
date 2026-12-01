@@ -13,6 +13,7 @@ import {
   hostExternalAttachments,
   mediaOutput,
   readPostMedia,
+  trialPostCapRefusal,
   withPostLinks,
   withSanitisedContent,
 } from '@gitroom/nestjs-libraries/chat/tools/post.write.shared';
@@ -498,6 +499,10 @@ On a workspace that pays for the channel from its wallet, editing a queued post 
           const refusal = walletRefusal(err);
           if (refusal) {
             return { error: refusal, ...walletRefusalLock(err) };
+          }
+          const capRefusal = trialPostCapRefusal(err);
+          if (capRefusal) {
+            return { error: capRefusal };
           }
           return {
             error: `Failed to edit the post: ${

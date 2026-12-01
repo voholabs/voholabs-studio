@@ -122,7 +122,11 @@ export const FirstBillingComponent = () => {
   }, [data?.blocked, mutate]);
 
   const price = useMemo(
-    () => Object.entries(pricing).filter(([key, value]) => key !== 'FREE'),
+    // TRIAL and BASE are the Studio plan's rows, not plans sold here.
+    () =>
+      Object.entries(pricing).filter(
+        ([key]) => !['FREE', 'TRIAL', 'BASE'].includes(key)
+      ),
     []
   );
 

@@ -117,7 +117,8 @@ export class PaymentService {
   }
 
   // Account deletion: the provider owning the org's subscription, or - when
-  // there is no row (missed webhook, cleaned up) - every provider, so nothing
+  // there is no row (missed webhook, cleaned up) or the row names no payment
+  // provider (a row another service drives) - every provider, so nothing
   // keeps charging a deleted account. Providers no-op when they own nothing.
   async cancelAllSubscriptions(organizationId: string) {
     const subscription =
@@ -125,10 +126,14 @@ export class PaymentService {
         organizationId
       );
 
-    if (subscription) {
-      return this._paymentProviderManager
-        .getProvider(subscription.provider)
-        .cancelAllSubscriptions(organizationId);
+    const owner = subscription
+      ? this._paymentProviderManager
+          .getProviders()
+          .find(({ name }) => name === subscription.provider)
+      : undefined;
+
+    if (owner) {
+      return owner.provider.cancelAllSubscriptions(organizationId);
     }
 
     for (const { provider } of this._paymentProviderManager.getProviders()) {

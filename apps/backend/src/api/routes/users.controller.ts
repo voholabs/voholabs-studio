@@ -43,12 +43,24 @@ import {
 } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
 import {
   AccessOrganization,
+  canUseApp,
+  cardNeededFrom,
   hasAccess,
   isActiveSubscription,
+  isWindowSubscription,
+  paywallEnabled,
+  planStateOf,
+  SCHEDULER_TIERS,
   trialEndsAt,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
-import { WalletService } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.service';
+import {
+  BASE,
+  WalletService,
+} from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.service';
+import dayjs from 'dayjs';
 import { AgentConnectionService } from '@gitroom/nestjs-libraries/database/prisma/agent-connections/agent-connection.service';
+import { BasePlanService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/base.plan.service';
+import { WalletPlusService } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.plus.service';
 
 // The organization from the request carries the user's own membership.
 const isOrgAdmin = (organization?: Organization) =>
@@ -66,8 +78,28 @@ export class UsersController {
     private _userService: UsersService,
     private _trackService: TrackService,
     private _walletService: WalletService,
-    private _agentConnectionService: AgentConnectionService
+    private _agentConnectionService: AgentConnectionService,
+    private _basePlanService: BasePlanService,
+    private _plusService: WalletPlusService
   ) {}
+
+  // Billing of a workspace that is being deleted is cancelled first: the
+  // payment provider of its subscription row, its base plan and its Plus at
+  // Stripe. Once it is deleted there is no way to retry a failed
+  // cancellation, so a failure stops the deletion.
+  private async cancelBilling(organizationId: string) {
+    try {
+      await this._paymentService.cancelAllSubscriptions(organizationId);
+      await this._basePlanService.cancelForDeletion(organizationId);
+      await this._plusService.cancelForDeletion(organizationId);
+    } catch (err) {
+      console.log(err);
+      throw new HttpException(
+        'Could not cancel your subscription, please try again or contact support',
+        400
+      );
+    }
+  }
 
   // Whether an AI agent has reached the MCP for this workspace yet, for the
   // connect-agent panel's live status.
@@ -118,17 +150,18 @@ export class UsersController {
     }
 
     const impersonate = req.cookies.impersonate || req.headers.impersonate;
-    // The middleware loads the organization with its subscription, which the
-    // bare Prisma type does not carry.
-    const org = organization as Organization & {
-      subscription?: {
-        subscriptionTier?: string;
-        cancelAt?: Date | null;
-        deletedAt?: Date | null;
-        // Tells a paying customer's expiry apart from a trial countdown.
-        identifier?: string | null;
-      } | null;
-    };
+    // The middleware loads the organization with its subscription and the
+    // Plus fields of its wallet, which the bare Prisma type does not carry.
+    const org = organization as Organization & AccessOrganization;
+    const subscription = org.subscription as
+      | (AccessOrganization['subscription'] & { totalChannels?: number })
+      | null
+      | undefined;
+    // TRIAL and BASE are the scheduler, which the app paints as FREE.
+    const onScheduler =
+      isActiveSubscription(subscription) &&
+      SCHEDULER_TIERS.includes(subscription?.subscriptionTier || '');
+    const plan = await this.planStatus(org, !!user.isSuperAdmin);
     // Where they signed up and agreed from is ours to keep, not to echo back
     // to the browser; the rest of the user row is what the app reads.
     const {
@@ -144,18 +177,26 @@ export class UsersController {
     return {
       ...publicUser,
       orgId: organization.id,
-      totalChannels: !process.env.STRIPE_PUBLISHABLE_KEY
-        ? 10000
-        : // @ts-ignore
-          organization?.subscription?.totalChannels || pricing.FREE.channel,
+      // A trial reports its own cap, whatever the billing setup. With Plus
+      // it is not capped (PermissionsService), so it reports as the rest do.
+      totalChannels:
+        subscription?.subscriptionTier === 'TRIAL' && plan.state !== 'plus'
+          ? subscription.totalChannels
+          : !process.env.STRIPE_PUBLISHABLE_KEY
+          ? 10000
+          : subscription?.totalChannels || pricing.FREE.channel,
       tier:
         // An expired trial grants nothing, so it reports FREE - that is what
         // paints the app as locked if the user ever gets past the redirect.
-        (isActiveSubscription(org?.subscription) &&
-          org?.subscription?.subscriptionTier) ||
+        // The scheduler (TRIAL, BASE) reports FREE too, so every lock in the
+        // app stays as it is; `plan` tells them apart.
+        (!onScheduler &&
+          isActiveSubscription(subscription) &&
+          subscription?.subscriptionTier) ||
         (hasAccess(org) && !process.env.STRIPE_PUBLISHABLE_KEY
           ? 'ULTIMATE'
           : 'FREE'),
+      plan,
       // When the free trial ends. `null` when the organization is whitelisted
       // forever, and also when it is paying: that expiry moves forward on every
       // renewal, so counting it down would tell a customer who is not going
@@ -190,6 +231,41 @@ export class UsersController {
       streakSince: organization?.streakSince || null,
       // Onboarding itself connects the agent with this key.
       publicApi: isOrgAdmin(organization) ? organization?.apiKey : '',
+    };
+  }
+
+  // Where the workspace stands with the plan, for the paywall and the header
+  // notice. `endsAt` is the end of a trial (the row is kept open for
+  // `BASE.slackHours` past it) or of a free window (the same, once its
+  // subscription is set up); `windowSubscribed` says the window's card is on
+  // file and the first payment is taken at its end; `cardNeededFrom` is when
+  // a window without a card stops opening the app, while that rule is held
+  // back to a later moment; `blocked` is what the access gate answers, which
+  // lets a super admin through (`superAdmin` is the flag of the user the auth
+  // middleware read from the database). A window waiting for its card
+  // (`card_needed`) reports its end like any window.
+  // The slack is read the way BasePlanService reads it: a whole number of
+  // hours, anything else is none.
+  private async planStatus(org: AccessOrganization, superAdmin: boolean) {
+    const state = planStateOf(org);
+    const windowSubscribed = isWindowSubscription(org);
+    const cancelAt = org.subscription?.cancelAt;
+    const slack = Number(
+      state === 'trial' || windowSubscribed
+        ? (await this._walletService.settings())[BASE.slackHours]
+        : 0
+    );
+    const slackHours = Number.isInteger(slack) && slack > 0 ? slack : 0;
+    return {
+      state,
+      endsAt:
+        (state === 'trial' || state === 'window' || state === 'card_needed') &&
+        cancelAt
+          ? dayjs(cancelAt).subtract(slackHours, 'hour').toISOString()
+          : null,
+      blocked: paywallEnabled() && !superAdmin && !canUseApp(org),
+      windowSubscribed,
+      cardNeededFrom: cardNeededFrom(org)?.toISOString() || null,
     };
   }
 
@@ -474,21 +550,15 @@ export class UsersController {
     }
 
     // Cancel billing before scrubbing the account — once the account is
-    // deleted there is no way to retry a failed cancellation
+    // deleted there is no way to retry a failed cancellation. Only the
+    // workspaces that go with the account: one with another super admin
+    // stays, and so does its billing.
     const ownedOrgs = await this._userService.getOrgsToDeleteForAccount(
       user.id
     );
 
     for (const org of ownedOrgs) {
-      try {
-        await this._paymentService.cancelAllSubscriptions(org.id);
-      } catch (err) {
-        console.log(err);
-        throw new HttpException(
-          'Could not cancel your subscription, please try again or contact support',
-          400
-        );
-      }
+      await this.cancelBilling(org.id);
     }
 
     await this._userService.deleteAccount(user.id);
@@ -522,15 +592,7 @@ export class UsersController {
 
     // Cancel billing before deleting — once the organization is deleted
     // there is no way to retry a failed cancellation
-    try {
-      await this._paymentService.cancelAllSubscriptions(org.id);
-    } catch (err) {
-      console.log(err);
-      throw new HttpException(
-        'Could not cancel your subscription, please try again or contact support',
-        400
-      );
-    }
+    await this.cancelBilling(org.id);
 
     await this._userService.deleteOrganization(user.id, org.id);
   }

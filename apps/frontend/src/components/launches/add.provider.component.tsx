@@ -934,7 +934,7 @@ export const AddProviderComponent: FC<{
   const unavailableReason: Record<string, string> = {
     x: t(
       'x_unavailable_reason',
-      'X now charges for every post sent through its API, and with high demand we can no longer offer it for free. A premium plan that includes X is coming soon. All other channels remain free.'
+      'X now charges for every post sent through its API, so posting to X is not part of the Studio plan. It is included with Plus. All other channels are included in your plan.'
     ),
   };
   const enabledSocial = filteredSocial.filter(
@@ -1009,7 +1009,10 @@ export const AddProviderComponent: FC<{
                   <span
                     tabIndex={0}
                     data-tooltip-id="tooltip"
-                    data-tooltip-content={t('channel_forever_free', 'Forever free')}
+                    data-tooltip-content={t(
+                      'channel_forever_free',
+                      'Included in your plan'
+                    )}
                     // A tap shows the tooltip without connecting the channel.
                     onClick={(e) => e.stopPropagation()}
                     className={clsx(
@@ -1021,7 +1024,7 @@ export const AddProviderComponent: FC<{
                         : 'top-[8px] start-[8px]'
                     )}
                   >
-                    {t('channel_free', 'Free')}
+                    {t('channel_free', 'Included')}
                   </span>
                 )}
                 {!!mode && (

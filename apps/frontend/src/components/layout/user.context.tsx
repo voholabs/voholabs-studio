@@ -7,6 +7,7 @@ import {
   pricing,
   PricingInnerInterface,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
+import { UserPlan } from '@gitroom/frontend/components/base-plan/base.plan.types';
 export const UserContext = createContext<
   | undefined
   | (User & {
@@ -23,6 +24,9 @@ export const UserContext = createContext<
       isTrailing: boolean;
       // End of the free trial, `null` when whitelisted forever
       trialEndsAt: string | null;
+      // Where the workspace stands with the Studio plan. Absent on a backend
+      // from before the plan existed.
+      plan?: UserPlan;
       needsOnboarding: boolean;
       needsTerms: boolean;
       streakSince: string | null;
@@ -52,13 +56,20 @@ export const ContextWrapper: FC<{
   );
 };
 
-// FREE, PAY_AS_YOU_GO (free plan with a wallet top-up), TRIAL or PAID.
+// FREE, PAY_AS_YOU_GO (free plan with a wallet top-up), TRIAL or PAID. The
+// Studio plan's trial and paid states report as FREE in `tier`, so `plan`
+// decides for them.
 export const planTier = (user: {
   tier?: string;
   payAsYouGo?: boolean;
   trialEndsAt?: string | null;
+  plan?: UserPlan;
 }) =>
-  !user.tier || user.tier === 'FREE'
+  user.plan?.state === 'trial'
+    ? 'TRIAL'
+    : user.plan?.state === 'paid'
+    ? 'PAID'
+    : !user.tier || user.tier === 'FREE'
     ? user.payAsYouGo
       ? 'PAY_AS_YOU_GO'
       : 'FREE'

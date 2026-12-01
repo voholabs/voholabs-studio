@@ -21,7 +21,7 @@ export class MediaUploadLinkTool implements AgentToolInterface {
 The file is POSTed to the returned "uploadUrl" as multipart form data under the field name "file". The returned "curl" string is ready to run once the path in it is the real one. The host refuses Python's built-in urllib (User-Agent "Python-urllib") with a 403 and "error code: 1010"; curl, the requests and httpx libraries, and any client whose User-Agent names it (for example "voholabs-upload/1.0") are accepted.
 The response of that POST is the hosted media { id, path }; the "path" is what a post takes as an attachment.
 When the calling environment cannot reach the uploadUrl (a sandbox that blocks the network, a proxy error), a retry fails the same way; uploadChatFileTool takes a file attached to the chat, and uploadWidgetTool shows an upload box where the user picks the file.
-If the library has no room the POST is refused: on the free plan with 413 when it is full, and on a workspace that pays for storage from its wallet with 402 and a top-up link when the credits fall short of the extra storage (storage above the free amount is paid for when the file is uploaded).
+If the library has no room the POST is refused: on a workspace that does not pay for storage from its wallet with 413 when it is full, and on a workspace that does with 402 and a top-up link when the credits fall short of the extra storage (storage above the included amount is paid for when the file is uploaded).
 The link works once and expires after ${Math.round(
         UPLOAD_TICKET_TTL_SECONDS / 60
       )} minutes.

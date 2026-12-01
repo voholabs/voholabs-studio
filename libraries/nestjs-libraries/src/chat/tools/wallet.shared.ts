@@ -278,7 +278,7 @@ const unitLabel = (unit: string, n = 1) => {
 
 export const pricingModel = (a: PricedAction) =>
   a.billing === 'UNLOCK'
-    ? 'Free'
+    ? 'Included'
     : a.billing === 'MONTHLY'
     ? `per ${unitLabel(a.unit)} / month`
     : `per ${unitLabel(a.unit)}`;
@@ -302,7 +302,7 @@ export const freeAllowance = (a: PricedAction) => {
 };
 
 export const priceText = (a: PricedAction) =>
-  a.billing === 'UNLOCK' ? 'Free' : creditsText(a.price);
+  a.billing === 'UNLOCK' ? 'Included' : creditsText(a.price);
 
 // How a MONTHLY row is charged, from one template.
 export const monthlyRules = (a: PricedAction) => {

@@ -18,7 +18,10 @@ import { VideoManager } from '@gitroom/nestjs-libraries/videos/video.manager';
 import { VideoDto } from '@gitroom/nestjs-libraries/dtos/videos/video.dto';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { pricing } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
-import { planOf } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
+import {
+  hasAccess,
+  planOf,
+} from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 import { WalletStorageService } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.storage.service';
 import {
   AuthorizationActions,
@@ -440,12 +443,14 @@ export class MediaService {
     );
   }
 
+  // Any workspace without the legacy paid plan: the free plan, and the
+  // scheduler-only TRIAL and BASE rows, whose storage cap is the same.
   private async paysStorageFromWallet(
     org: string,
     subscription: Parameters<typeof planOf>[0]
   ) {
     return (
-      planOf(subscription) === 'FREE' &&
+      !hasAccess({ subscription }) &&
       (await this._walletStorage.liftsCap(org))
     );
   }

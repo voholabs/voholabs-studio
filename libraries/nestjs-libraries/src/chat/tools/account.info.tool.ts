@@ -57,7 +57,7 @@ export class AccountInfoTool implements AgentToolInterface {
   run() {
     return createTool({
       id: 'accountInfo',
-      description: `Says which account this connection belongs to: the organization (also called the team or workspace), the instance it lives on, and its plan: a paid plan, whose usage is not metered in credits, Plus, pay-as-you-go from before Plus or the free plan, with the credits it has when they are metered.
+      description: `Says which account this connection belongs to: the organization (also called the team or workspace), the instance it lives on, and its plan: a plan whose usage is not metered in credits, Plus, pay-as-you-go from before Plus or the Studio plan without Plus, with the credits it has when they are metered.
 It answers what the connection is linked to, which account or team is in use, and whether this is the live site or a test one, which identifies the account that anything published or deleted through this connection affects.
 This is the account itself, which is different from the customers returned by groupList — those are optional labels for grouping channels.`,
       inputSchema: z.object({}),
@@ -83,7 +83,7 @@ This is the account itself, which is different from the customers returned by gr
           .enum(['paid', 'plus', 'payg', 'free'])
           .optional()
           .describe(
-            'The plan: "paid" (a subscription, trial or granted access; usage not metered in credits), "plus", "payg" (pay-as-you-go from before Plus: top-ups and the paid features open without Plus), or "free" (no Plus; any credits left still work)'
+            'The plan: "paid" (Apex or other granted access; usage not metered in credits), "plus", "payg" (pay-as-you-go from before Plus: top-ups and the paid features open without Plus), or "free" (the Studio plan or its trial, without Plus; any credits left still work)'
           ),
         creditsMetered: z
           .boolean()

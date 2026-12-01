@@ -324,7 +324,7 @@
           "Channels"
         ],
         "summary": "Get a connect URL for a channel",
-        "description": "Starts connecting a new channel: returns the provider's OAuth URL to open in a browser. `integration` is a provider identifier such as `linkedin`, `tiktok` or `x`. Connecting is free on every plan, X included; posting to X needs Plus.",
+        "description": "Starts connecting a new channel: returns the provider's OAuth URL to open in a browser. `integration` is a provider identifier such as `linkedin`, `tiktok` or `x`. Connecting is included on every plan, X included; posting to X needs Plus.",
         "operationId": "getConnectUrl",
         "responses": {
           "200": {
@@ -527,7 +527,7 @@
           "Posts"
         ],
         "summary": "Create or schedule posts",
-        "description": "Creates one post per entry of `posts` (each on one channel; `value` is the post then its thread items or comments). `type` is `draft`, `schedule` or `now`.\n\nWallet: on a pay-as-you-go workspace, a post on a channel charged per post (see GET /wallet/prices) is paid from the wallet credits when it is scheduled, each thread item separately; drafts are free until scheduled. Editing re-prices only what changed; deleting, moving back to draft or a failed send gives the credits back. When the credits (with auto top-up) do not cover it, nothing is saved and the answer is 402 with `wallet: true`. Price a post first with POST /wallet/estimate.",
+        "description": "Creates one post per entry of `posts` (each on one channel; `value` is the post then its thread items or comments). `type` is `draft`, `schedule` or `now`.\n\nWallet: on a pay-as-you-go workspace, a post on a channel charged per post (see GET /wallet/prices) is paid from the wallet credits when it is scheduled, each thread item separately; drafts cost nothing until scheduled. Editing re-prices only what changed; deleting, moving back to draft or a failed send gives the credits back. When the credits (with auto top-up) do not cover it, nothing is saved and the answer is 402 with `wallet: true`. Price a post first with POST /wallet/estimate.",
         "operationId": "createPosts",
         "responses": {
           "200": {
@@ -852,7 +852,7 @@
           "Media"
         ],
         "summary": "Upload a file",
-        "description": "Multipart upload (field `file`) into the media library: jpeg, png, gif, webp, avif, bmp, tiff or mp4. On the free plan a full library answers 413. On a pay-as-you-go workspace storage above the free amount is paid when the file is uploaded; 402 when the credits do not cover it.",
+        "description": "Multipart upload (field `file`) into the media library: jpeg, png, gif, webp, avif, bmp, tiff or mp4. On a workspace that does not pay for storage from its wallet, a full library answers 413. On a pay-as-you-go workspace storage above the included amount is paid when the file is uploaded; 402 when the credits do not cover it.",
         "operationId": "upload",
         "responses": {
           "200": {
@@ -1532,7 +1532,7 @@
           "Wallet"
         ],
         "summary": "Price list",
-        "description": "Everything that costs credits or is included with Plus, grouped into sections. Prices change; read them here rather than hard-coding them. Channels not listed are free.",
+        "description": "Everything that costs credits or is included with Plus, grouped into sections. Prices change; read them here rather than hard-coding them. Channels not listed are included in the plan.",
         "operationId": "getWalletPrices",
         "responses": {
           "200": {
@@ -3624,7 +3624,7 @@
         }
       },
       "StorageFull": {
-        "description": "The free plan's media library is full",
+        "description": "The media library is full",
         "content": {
           "application/json": {
             "schema": {

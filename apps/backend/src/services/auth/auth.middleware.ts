@@ -26,6 +26,11 @@ import {
   SubscriptionException,
 } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
 import { setSentryUserContext } from '@gitroom/nestjs-libraries/sentry/initialize.sentry';
+import {
+  canUseApp,
+  isPaywallOpenPath,
+  paywallEnabled,
+} from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 
 export const removeAuth = (res: Response) => {
   clearAuthCookie(res);
@@ -138,8 +143,12 @@ export class AuthMiddleware implements NestMiddleware {
       const organization = (
         await this._organizationService.getOrgsByUserId(user.id)
       ).filter((f) => !f.users[0].disabled);
+      // With the paywall on, a workspace that can use the app comes before
+      // one that cannot, so a member invited into a team lands in the team's
+      // workspace when their own has no plan.
       const setOrg =
         organization.find((org) => org.id === orgHeader) ||
+        (paywallEnabled() && organization.find((org) => canUseApp(org))) ||
         organization.find((org) => org.subscription) ||
         organization[0];
 
@@ -178,11 +187,9 @@ export class AuthMiddleware implements NestMiddleware {
       throw new HttpForbiddenException();
     }
 
-    // An expired trial is the free plan, not a lockout, so nothing is blocked
-    // here for its subscription. Unfinished onboarding is not blocked here
-    // either: its steps connect channels and an agent and fill the brief, which
-    // all need the API, so the frontend holds the app on those steps instead
-    // (each of them can be skipped).
+    // Unfinished onboarding is not blocked here: its steps connect channels
+    // and an agent and fill the brief, which all need the API, so the frontend
+    // holds the app on those steps instead (each of them can be skipped).
     const path = req.originalUrl.split('?')[0];
 
     // A signed-in session that has not agreed to the current Terms can read
@@ -195,6 +202,25 @@ export class AuthMiddleware implements NestMiddleware {
     ) {
       throw new SubscriptionException({
         section: Sections.TERMS,
+        action: AuthorizationActions.Read,
+      });
+    }
+
+    // With the paywall on, a workspace without a plan can read itself, pay,
+    // switch workspace, delete the account or leave (`paywallOpenPaths`).
+    // An admin impersonating somebody returned further up and never gets here;
+    // a super admin in their own workspace goes through, so /admin stays
+    // reachable whatever that workspace's plan.
+    if (
+      paywallEnabled() &&
+      // @ts-ignore
+      !req.user?.isSuperAdmin &&
+      // @ts-ignore
+      !canUseApp(req.org) &&
+      !isPaywallOpenPath(path)
+    ) {
+      throw new SubscriptionException({
+        section: Sections.TRIAL,
         action: AuthorizationActions.Read,
       });
     }

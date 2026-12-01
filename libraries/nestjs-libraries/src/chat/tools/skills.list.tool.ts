@@ -18,7 +18,7 @@ export class SkillsListTool implements AgentToolInterface {
       id: 'skillsList',
       description: `The Studio skills library: proven, step-by-step methods for content jobs (editing out AI-sounding writing, hooks, writing in the user's voice, shaping a post for each channel, repurposing, learning from results).
 This returns a short catalog only: slug, name, one-line summary, when to use it, tags, and "usesBrief" (true when the skill reads the user's brief and works best once the brief is filled in). The instructions themselves come from skillGet, one skill at a time.
-"whenToUse" says which content tasks a skill fits; a task typically needs one or two. A tag key (from "tags") or a search word narrows the list. Using skills is free.`,
+"whenToUse" says which content tasks a skill fits; a task typically needs one or two. A tag key (from "tags") or a search word narrows the list. Using skills costs no credits.`,
       mcp: {
         annotations: {
           title: 'List Skills',

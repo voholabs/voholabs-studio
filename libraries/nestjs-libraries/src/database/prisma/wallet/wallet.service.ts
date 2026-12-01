@@ -19,12 +19,17 @@ import {
 import {
   hasAccess,
   paidOnlyChannelMessage,
+  PLUS_ACTIVE_STATUSES,
+  plusIsActive,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
 import { stripLinks } from '@gitroom/helpers/utils/strip.links';
 import dayjs from 'dayjs';
 
 export { InsufficientCreditsError };
+
+// They live with the access helpers (trial.ts), which must not load this file.
+export { PLUS_ACTIVE_STATUSES, plusIsActive };
 
 // Amounts are integers in hundredths of a credit ("units"), so 180 is 1.80
 // credits. Every number that decides a price lives in BillingSetting and
@@ -73,9 +78,23 @@ export const PLUS = {
   launchAt: 'plus_launch_at',
 } as const;
 
-// Stripe subscription statuses that keep Plus on (until the paid span ends).
-// past_due and unpaid are a renewal that has not been paid, so they do not.
-export const PLUS_ACTIVE_STATUSES = ['active', 'trialing'];
+// The base plan's numbers (BasePlanService), all in BillingSetting. Without
+// the prices, the currency, the trial days or the slack hours, the base plan is
+// not offered. Prices are in the smallest unit of `currency`, which is the base
+// plan's own (it has its own Stripe customer, apart from the wallet's).
+export const BASE = {
+  monthlyPrice: 'base_monthly_price',
+  annualPrice: 'base_annual_price',
+  currency: 'base_currency',
+  // Days of the Stripe trial a new workspace gets; 0 is no trial.
+  trialDays: 'base_trial_days',
+  // Hours a paid span or a trial is kept open past its end, so a renewal
+  // whose webhook is late does not close the app.
+  slackHours: 'base_slack_hours',
+  // Optional: a Stripe payment method configuration for the base Checkout
+  // (card on, wallets and Link off). Unset, Checkout asks for cards only.
+  paymentMethodConfiguration: 'base_payment_method_configuration',
+} as const;
 
 // Statuses of a subscription whose payment failed and that Stripe is still
 // trying to collect: Plus is off, and fixing the card brings it back.
@@ -104,24 +123,6 @@ export const plusSpanPaid = (
   wallet.plusPaidPeriodStart?.getTime() === wallet.plusPeriodStart.getTime();
 
 const DAY_MS = 86_400_000;
-
-// Whether a wallet has Plus now: a subscription in good standing, inside the
-// span it paid for, and not on hold after a refund or dispute.
-export const plusIsActive = (
-  wallet:
-    | Pick<
-        Wallet,
-        'plusSubscriptionId' | 'plusStatus' | 'plusPeriodEnd' | 'frozenAt'
-      >
-    | null
-    | undefined,
-  now = new Date()
-) =>
-  !!wallet?.plusSubscriptionId &&
-  !wallet.frozenAt &&
-  PLUS_ACTIVE_STATUSES.includes(wallet.plusStatus || '') &&
-  !!wallet.plusPeriodEnd &&
-  wallet.plusPeriodEnd.getTime() > now.getTime();
 
 export interface PlanPeriod {
   index: number;

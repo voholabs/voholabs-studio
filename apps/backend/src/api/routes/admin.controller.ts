@@ -20,6 +20,11 @@ import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/o
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { WhitelistDto } from '@gitroom/nestjs-libraries/dtos/admin/whitelist.dto';
+import {
+  BasePlanOrganizationDto,
+  BaseWindowDto,
+} from '@gitroom/nestjs-libraries/dtos/admin/base.window.dto';
+import { BasePlanService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/base.plan.service';
 import { BanEmailDto } from '@gitroom/nestjs-libraries/dtos/admin/banned.email.dto';
 import dayjs from 'dayjs';
 import { WalletService } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.service';
@@ -72,7 +77,8 @@ export class AdminController {
     private _agentConnectionService: AgentConnectionService,
     private _integrationService: IntegrationService,
     private _walletPlus: WalletPlusService,
-    private _storedSecretsService: StoredSecretsService
+    private _storedSecretsService: StoredSecretsService,
+    private _basePlanService: BasePlanService
   ) {}
 
   private assertSuperAdmin(user: User) {
@@ -83,28 +89,13 @@ export class AdminController {
 
   // Whitelist an organization = give it the Subscription row a paying customer
   // has. `days` empty means forever, a number gives access for that many days,
-  // `remove` expires it. `allExisting` is the one off backfill that keeps every
-  // organization created before the free trial shipped unlimited.
+  // `remove` expires it.
   @Post('/whitelist')
   async whitelist(
     @GetUserFromRequest() user: User,
     @Body() body: WhitelistDto
   ) {
     this.assertSuperAdmin(user);
-
-    if (body.allExisting) {
-      const organizations =
-        await this._subscriptionService.getAllOrganizationIds();
-
-      for (const organization of organizations) {
-        await this._subscriptionService.whitelistOrganization(
-          organization.id,
-          null
-        );
-      }
-
-      return { whitelisted: organizations.length };
-    }
 
     const orgId = await this.resolveOrganization(body.org, body.email);
     if (!orgId) {
@@ -122,6 +113,73 @@ export class AdminController {
     );
 
     return { orgId, access: true, days: body.days || null };
+  }
+
+  // The base plan window for the workspaces on an expired row: tier BASE
+  // until `until`, the rest of the row kept. Forever, active, paid-grant,
+  // TRIAL, BASE and soft-deleted rows and workspaces without a row are left
+  // alone. Reports what it would change unless `apply` is set.
+  @Post('/base-window')
+  async baseWindow(
+    @GetUserFromRequest() user: User,
+    @Body() body: BaseWindowDto
+  ) {
+    this.assertSuperAdmin(user);
+
+    const until = new Date(body.until);
+    if (Number.isNaN(until.getTime()) || until.getTime() <= Date.now()) {
+      throw new HttpException('until must be a date in the future', 400);
+    }
+
+    return this._subscriptionService.grantBaseWindow(until, !!body.apply);
+  }
+
+  // The base plan without an end date for one workspace (tier BASE,
+  // `cancelAt` null, the rest of the row kept). Never creates a row, never
+  // changes a paid grant ('apex-stripe'), and never changes an active row of
+  // another tier (a whitelist or the legacy plan).
+  @Post('/base-plan/exempt')
+  async basePlanExempt(
+    @GetUserFromRequest() user: User,
+    @Body() body: BasePlanOrganizationDto
+  ) {
+    this.assertSuperAdmin(user);
+    await this.assertOrganization(body.org);
+
+    const result = await this._subscriptionService.exemptOrganization(body.org);
+    if (result === 'noRow' || result === 'paidGrant') {
+      throw new HttpException(
+        'This organization has no subscription row, or its row is a paid grant',
+        404
+      );
+    }
+    if (result === 'activePlan') {
+      throw new HttpException(
+        'This organization already has an active plan of another tier (a whitelist or the legacy plan). Nothing was changed',
+        409
+      );
+    }
+
+    return { orgId: body.org, exempt: true };
+  }
+
+  // Frees the cards that paid for this workspace's base plan, so they can pay
+  // for another workspace, once its base subscription has ended. Card data is
+  // never read or returned.
+  @Post('/base-plan/release-cards')
+  async basePlanReleaseCards(
+    @GetUserFromRequest() user: User,
+    @Body() body: BasePlanOrganizationDto
+  ) {
+    this.assertSuperAdmin(user);
+    const result = await this._basePlanService.releaseCards(body.org);
+    if (result === 'subscriptionOpen') {
+      throw new HttpException(
+        'This organization has a base plan subscription that has not ended. Its cards stay claimed while it is open. Nothing was changed',
+        409
+      );
+    }
+    return { orgId: body.org, ...result };
   }
 
   private async resolveOrganization(org?: string, email?: string) {

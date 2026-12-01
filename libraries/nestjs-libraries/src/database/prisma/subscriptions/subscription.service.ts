@@ -7,7 +7,25 @@ import { Organization } from '@prisma/client';
 import dayjs from 'dayjs';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 
-import { planOf } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
+import {
+  PAID_IDENTIFIERS,
+  planOf,
+  SCHEDULER_TIERS,
+} from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
+
+// What the base window backfill finds on a row. Only `expired` is changed.
+type BaseWindowShape =
+  | 'expired'
+  | 'forever'
+  | 'active'
+  | 'paidIdentifier'
+  | 'schedulerTier'
+  | 'softDeleted';
+
+// What exempting a workspace did: `exempt` when its row was changed, else
+// why it was left alone.
+export type ExemptResult = 'exempt' | 'noRow' | 'paidGrant' | 'activePlan';
+
 @Injectable()
 export class SubscriptionService {
   constructor(
@@ -321,8 +339,122 @@ export class SubscriptionService {
     return this._subscriptionRepository.removeWhitelist(orgId);
   }
 
-  getAllOrganizationIds() {
-    return this._subscriptionRepository.getAllOrganizationIds();
+  // Ends a grant only while the row is still that grant (`identifier`): any
+  // other row (a base window, a base plan, a hand whitelist) is left as it is.
+  revokeByIdentifier(orgId: string, identifier: string) {
+    return this._subscriptionRepository.revokeByIdentifier(orgId, identifier);
+  }
+
+  // Only `expired` meets every condition of `setBaseWindow`, so the dry run
+  // counts exactly the rows the write changes.
+  private baseWindowShape(
+    row: {
+      subscriptionTier: string;
+      cancelAt: Date | null;
+      deletedAt: Date | null;
+      identifier: string | null;
+    },
+    now: Date
+  ): BaseWindowShape {
+    if (row.deletedAt) {
+      return 'softDeleted';
+    }
+    if (row.identifier && PAID_IDENTIFIERS.includes(row.identifier)) {
+      return 'paidIdentifier';
+    }
+    if (!row.cancelAt) {
+      return 'forever';
+    }
+    if (SCHEDULER_TIERS.includes(row.subscriptionTier)) {
+      return 'schedulerTier';
+    }
+    return dayjs(row.cancelAt).isAfter(now) ? 'active' : 'expired';
+  }
+
+  // Gives every workspace on an expired row of a legacy tier the base plan
+  // until `until` (tier BASE, `cancelAt = until`, the rest of the row kept).
+  // Forever rows, active rows, paid grants (`PAID_IDENTIFIERS`), TRIAL and
+  // BASE rows, soft-deleted rows and workspaces without a row are left alone;
+  // no row is created. Counts every shape and lists the workspaces it skips
+  // by id (TRIAL and BASE rows only by count); writes only with `apply`.
+  async grantBaseWindow(until: Date, apply: boolean) {
+    const now = new Date();
+    const shapes: Record<BaseWindowShape, string[]> = {
+      expired: [],
+      forever: [],
+      active: [],
+      paidIdentifier: [],
+      schedulerTier: [],
+      softDeleted: [],
+    };
+    for (const row of await this._subscriptionRepository.getSubscriptionShapes()) {
+      shapes[this.baseWindowShape(row, now)].push(row.organizationId);
+    }
+    const noRow = (
+      await this._subscriptionRepository.getOrganizationIdsWithoutSubscription()
+    ).map((organization) => organization.id);
+
+    const updated = apply
+      ? (
+          await this._subscriptionRepository.setBaseWindow(
+            until,
+            now,
+            SCHEDULER_TIERS,
+            PAID_IDENTIFIERS
+          )
+        ).count
+      : 0;
+
+    return {
+      apply,
+      until: until.toISOString(),
+      updated,
+      counts: {
+        expired: shapes.expired.length,
+        forever: shapes.forever.length,
+        active: shapes.active.length,
+        paidIdentifier: shapes.paidIdentifier.length,
+        schedulerTier: shapes.schedulerTier.length,
+        softDeleted: shapes.softDeleted.length,
+        noRow: noRow.length,
+      },
+      skipped: {
+        forever: shapes.forever,
+        active: shapes.active,
+        paidIdentifier: shapes.paidIdentifier,
+        softDeleted: shapes.softDeleted,
+        noRow,
+      },
+    };
+  }
+
+  // The base plan without an end date for a workspace that keeps what it has
+  // today: tier BASE, `cancelAt` null, the rest of the row kept. Only a row
+  // that is not active, or is already TRIAL or BASE, is changed. Otherwise it
+  // answers why nothing was written:
+  // - noRow      -> the workspace has no row (none is created)
+  // - paidGrant  -> its row is a paid grant (`PAID_IDENTIFIERS`), which the
+  //                 website that sold it keeps in step
+  // - activePlan -> its row is an active row of another tier (a whitelist,
+  //                 the legacy plan), which the exemption would take away
+  async exemptOrganization(orgId: string): Promise<ExemptResult> {
+    const { count } = await this._subscriptionRepository.setExempt(
+      orgId,
+      PAID_IDENTIFIERS,
+      SCHEDULER_TIERS,
+      new Date()
+    );
+    if (count > 0) {
+      return 'exempt';
+    }
+    const row = await this._subscriptionRepository.getSubscriptionShape(orgId);
+    if (!row) {
+      return 'noRow';
+    }
+    if (row.identifier && PAID_IDENTIFIERS.includes(row.identifier)) {
+      return 'paidGrant';
+    }
+    return 'activePlan';
   }
 
   async createOrUpdateSubscriptionByOrg(
@@ -428,10 +560,11 @@ export class SubscriptionService {
 
   async checkCredits(organization: Organization, checkType = 'ai_images') {
     // An expired row still names its old tier; the plan that applies is FREE.
+    // TRIAL and BASE are the scheduler only, with no credits, like FREE.
     // @ts-ignore
     const type = planOf(organization?.subscription);
 
-    if (type === 'FREE') {
+    if (type === 'FREE' || SCHEDULER_TIERS.includes(type)) {
       return { credits: 0 };
     }
 

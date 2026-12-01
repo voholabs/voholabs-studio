@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 
 const TITLE = 'Pricing · Voholabs Studio';
 const DESCRIPTION =
-  "Voholabs Studio pricing: pay only for what you use. Most channels are free to schedule to; paid actions use prepaid credits at the provider's price.";
+  "Voholabs Studio pricing: a monthly or yearly subscription with a 7-day free trial. Most channels are included; paid actions use prepaid credits at the provider's price.";
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -86,15 +86,45 @@ const loadFlows = async (): Promise<Flow[]> => {
 // currency (a credit price divided by the credits one currency unit buys).
 const jsonLd = (prices: PublicPrices | null) => {
   const base = process.env.FRONTEND_URL || 'https://studio.voholabs.com';
+  const plan = prices?.base;
   const offers: Record<string, unknown>[] = [
     {
       '@type': 'Offer',
-      name: 'Start free',
+      name: `${plan?.trialDays || 7}-day free trial`,
       price: 0,
-      priceCurrency: prices?.currency || 'USD',
+      priceCurrency: plan?.currency || prices?.currency || 'USD',
       url: `${base}/auth`,
     },
   ];
+  // The Studio plan, monthly and yearly, in its own currency.
+  if (plan) {
+    const factor = Math.pow(
+      10,
+      new Intl.NumberFormat('en', {
+        style: 'currency',
+        currency: plan.currency,
+      }).resolvedOptions().maximumFractionDigits ?? 2
+    );
+    for (const [name, amount, duration] of [
+      ['Studio plan, monthly', plan.monthly, 'P1M'],
+      ['Studio plan, yearly', plan.yearly, 'P1Y'],
+    ] as const) {
+      const price = amount / factor;
+      offers.push({
+        '@type': 'Offer',
+        name,
+        price,
+        priceCurrency: plan.currency,
+        url: `${base}/auth`,
+        priceSpecification: {
+          '@type': 'UnitPriceSpecification',
+          price,
+          priceCurrency: plan.currency,
+          billingDuration: duration,
+        },
+      });
+    }
+  }
   if (prices?.currency && prices.creditsPerUnit) {
     for (const section of prices.sections) {
       for (const a of section.actions) {

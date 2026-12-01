@@ -4,7 +4,8 @@ import {
   PostResponse,
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
-import { makeId, makeCodeVerifier } from '@gitroom/nestjs-libraries/services/make.is';
+import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import dayjs from 'dayjs';
 import {
   BadBody,
@@ -47,9 +48,12 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
 
   async generateAuthUrl() {
     const state = makeId(17);
+    // the word the user sends to the bot; the chat it pairs with is the only
+    // one authenticate connects
+    const word = makeId(10);
     return {
-      url: state,
-      codeVerifier: makeCodeVerifier(),
+      url: `${word}||${state}`,
+      codeVerifier: word,
       state,
     };
   }
@@ -59,7 +63,14 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
     codeVerifier: string;
     refresh?: string;
   }) {
-    const chat = await telegramBot.getChat(params.code);
+    const pairKey = `telegramPair:${params.codeVerifier}`;
+    const pairedChatId = await ioRedis.get(pairKey);
+    if (!pairedChatId) {
+      return 'No chat found';
+    }
+    await ioRedis.del(pairKey);
+
+    const chat = await telegramBot.getChat(pairedChatId);
 
     if (!chat?.id) {
       return 'No chat found';
@@ -100,6 +111,12 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
 
     // prevents the code from running while chatId is still undefined to avoid the error 'ETELEGRAM: 400 Bad Request: chat_id is empty'. the code would still work eventually but console spam is not pretty
     if (chatId) {
+      await ioRedis.set(
+        `telegramPair:${query.word}`,
+        String(chatId),
+        'EX',
+        3600
+      );
       //get the numberic ID of the bot
       const botId = (await telegramBot.getMe()).id;
       // check if the bot is an admin in the chat
@@ -145,6 +162,11 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
       let mediaUrl = media.path;
       if (mediaStorage === 'local' && mediaUrl.startsWith(frontendURL)) {
         mediaUrl = mediaUrl.replace(frontendURL, '');
+      }
+      // node-telegram-bot-api uploads any existing local path it is given, so
+      // everything that isn't a url has to be a file of the upload directory
+      if (mediaUrl.indexOf('http') !== 0) {
+        mediaUrl = this.localMediaPath(mediaUrl, 'telegram-error');
       }
       //get mime type to pass contentType to telegram api.
       //some photos and videos might not pass telegram api restrictions, so they are sent as documents instead of returning errors
@@ -211,10 +233,11 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
   ): Promise<number | null> {
     let messageId: number | null = null;
     const mediaFiles = message.media || [];
-    const text = striptags(message.message || '', ['u', 'strong', 'p'])
+    const text = striptags(message.message || '', ['u', 'strong', 'p', 'br'])
       .replace(/<strong>/g, '<b>')
       .replace(/<\/strong>/g, '</b>')
-      .replace(/<p>(.*?)<\/p>/g, '$1\n');
+      .replace(/<p>(.*?)<\/p>/g, '$1\n')
+      .replace(/<br[^>]*>/gi, '\n');
 
     const processedMedia = this.processMedia(mediaFiles);
 

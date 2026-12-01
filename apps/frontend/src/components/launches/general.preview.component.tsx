@@ -4,7 +4,8 @@ import clsx from 'clsx';
 import { MediaPreview } from '@gitroom/react/helpers/video.or.image';
 import { FC } from 'react';
 import { textSlicer } from '@gitroom/helpers/utils/count.length';
-import SafeImage from '@gitroom/react/helpers/safe.image';
+import { escape } from 'lodash';
+import { PlatformIcon } from '@gitroom/frontend/components/ui/platform.icon.component';
 import { useLaunchStore } from '@gitroom/frontend/components/new-launch/store';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
 import { sanitizePreviewHtml } from '@gitroom/helpers/utils/sanitize.post.content';
@@ -62,9 +63,9 @@ export const GeneralPreviewComponent: FC<{
     );
 
     const finalValue =
-      styleMarkers(newContent.slice(start, end)) +
+      styleMarkers(escape(newContent.slice(start, end))) +
       `<mark class="bg-red-500" data-tooltip-id="tooltip" data-tooltip-content="This text will be cropped">` +
-      styleMarkers(newContent.slice(end)) +
+      styleMarkers(escape(newContent.slice(end))) +
       `</mark>`;
 
     return { text: finalValue, images: p.image };
@@ -95,12 +96,12 @@ export const GeneralPreviewComponent: FC<{
                 />
 
                 {!isGlobal && (
-                  <SafeImage
-                    src={`/icons/platforms/${integration?.identifier}.png`}
-                    className="min-w-[20px] min-h-[20px] rounded-full absolute z-10 -bottom-[5px] -end-[5px] border border-fifth"
-                    alt={integration.identifier}
-                    width={20}
-                    height={20}
+                  <PlatformIcon
+                    identifier={integration?.identifier}
+                    size={20}
+                    className="absolute z-10 -bottom-[5px] -end-[5px]"
+                    iconClassName="min-w-[20px] min-h-[20px] rounded-full border border-fifth"
+                    markClassName="bg-newBgColorInner"
                   />
                 )}
               </div>

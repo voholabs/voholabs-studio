@@ -46,6 +46,7 @@ const setup = () => {
     {} as any,
     {} as any,
     {} as any,
+    {} as any,
     {} as any
   );
   return { controller, users, banned };

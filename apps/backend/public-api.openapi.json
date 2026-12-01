@@ -2456,6 +2456,140 @@
           }
         }
       }
+    },
+    "/integrations/connect": {
+      "post": {
+        "tags": [
+          "Channels"
+        ],
+        "summary": "Create a link that connects a new channel",
+        "description": "Returns the URL of a Voholabs Studio page. The person opens it in a browser, reads what connecting the channel means and continues to the platform to approve the access. The channel is added once they finish; the link works for one hour. The channel limit of the plan applies.",
+        "operationId": "createConnectLink",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "integration"
+                ],
+                "properties": {
+                  "integration": {
+                    "type": "string",
+                    "description": "Platform identifier, as listed by /integrations"
+                  },
+                  "redirectUrl": {
+                    "type": "string",
+                    "description": "An http(s) URL the browser is sent to once the channel is connected"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/posts/{id}/attachments": {
+      "put": {
+        "tags": [
+          "Posts"
+        ],
+        "summary": "Replace the attachments of a post that has not been published",
+        "description": "Sets the media attached to a draft or scheduled post. Each attachment is a file of the media library.",
+        "operationId": "updatePostAttachments",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Post id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "attachments"
+                ],
+                "properties": {
+                  "attachments": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "path"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

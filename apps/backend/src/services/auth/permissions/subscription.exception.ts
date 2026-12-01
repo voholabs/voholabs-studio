@@ -32,6 +32,7 @@ export class SubscriptionExceptionFilter implements ExceptionFilter {
       (error.section === Sections.CHANNEL ||
         error.section === Sections.POSTS_PER_MONTH) &&
       planStateOf(org) === 'trial';
+    const role = (org as any)?.users?.[0]?.role;
 
     const message = trialCap
       ? trialCapMessage(error.section as 'channel' | 'posts_per_month')
@@ -84,6 +85,9 @@ export class SubscriptionExceptionFilter implements ExceptionFilter {
           ? planSettingsPath
           : '/billing'),
       ...(isTrial || isOnboarding ? { redirect: true } : {}),
+      ...(role
+        ? { canManageBillingUi: role === 'SUPERADMIN' || role === 'ADMIN' }
+        : {}),
     });
   }
 }
@@ -130,10 +134,20 @@ const getErrorMessage = (
         default:
           return 'You have reached the maximum number of generated videos for your subscription. Please upgrade your subscription to generate more videos.';
       }
+    case Sections.ADMIN:
+      switch (error.action) {
+        default:
+          return 'Only an admin of this organization can do this.';
+      }
     case Sections.CLIPPING_MINUTES:
       switch (error.action) {
         default:
           return 'You have used all the clipping minutes of your subscription for this month. Please upgrade your subscription to clip more videos.';
+      }
+    case Sections.AUTOMATIONS:
+      switch (error.action) {
+        default:
+          return 'Automations are not included in your subscription. Please upgrade your subscription to use automations.';
       }
   }
 };

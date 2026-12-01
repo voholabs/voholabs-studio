@@ -6,7 +6,7 @@ import { END, START, StateGraph } from '@langchain/langgraph';
 import { AutoPost, Integration } from '@prisma/client';
 import { BaseMessage } from '@langchain/core/messages';
 import striptags from 'striptags';
-import { ChatOpenAI, DallEAPIWrapper } from '@langchain/openai';
+import { ChatOpenAI } from '@langchain/openai';
 import { JSDOM } from 'jsdom';
 import { z } from 'zod';
 import { ChatPromptTemplate } from '@langchain/core/prompts';
@@ -14,7 +14,10 @@ import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/po
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
 import { hasAccess } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 import Parser from 'rss-parser';
-import { safeFetchText } from '@gitroom/nestjs-libraries/dtos/webhooks/safe.fetch';
+import {
+  safeFetch,
+  safeFetchText,
+} from '@gitroom/nestjs-libraries/dtos/webhooks/safe.fetch';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { TemporalService } from 'nestjs-temporal-core';
@@ -22,6 +25,8 @@ import { TypedSearchAttributes } from '@temporalio/common';
 import {
   organizationId,
 } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
+import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
+import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 const parser = new Parser();
 
 // Feed and article URLs come from the organisation's settings and from the
@@ -57,13 +62,7 @@ interface WorkflowChannelsState {
 
 const model = new ChatOpenAI({
   apiKey: process.env.OPENAI_API_KEY || 'sk-proj-',
-  model: 'gpt-4.1',
-  temperature: 0.7,
-});
-
-const dalle = new DallEAPIWrapper({
-  apiKey: process.env.OPENAI_API_KEY || 'sk-proj-',
-  model: 'chatgpt-image-latest',
+  model: 'gpt-6.2-sol',
 });
 
 const generateContent = z.object({
@@ -80,12 +79,14 @@ const dallePrompt = z.object({
 
 @Injectable()
 export class AutopostService {
+  private storage = UploadFactory.createStorage();
   constructor(
     private _autopostsRepository: AutopostRepository,
     private _temporalService: TemporalService,
     private _integrationService: IntegrationService,
     private _postsService: PostsService,
-    private _subscriptionService: SubscriptionService
+    private _subscriptionService: SubscriptionService,
+    private _openaiService: OpenaiService
   ) {}
 
   async stopAll(org: string) {
@@ -161,7 +162,7 @@ export class AutopostService {
   async loadXML(url: string) {
     try {
       // Same headers rss-parser's own client sends.
-      const { response, text } = await safeFetchText(
+      const response = await safeFetch(
         url,
         {
           headers: {
@@ -174,7 +175,21 @@ export class AutopostService {
       if (response.status >= 300) {
         throw new Error('Status code ' + response.status);
       }
-      const { items } = await parser.parseString(text);
+
+      // response.text() is always utf-8, the feed's own charset is honoured
+      const charset = /charset\s*=\s*"?([^\s;"]+)/i.exec(
+        response.headers.get('content-type') || ''
+      )?.[1];
+      let decoder: TextDecoder;
+      try {
+        decoder = new TextDecoder(charset || 'utf-8');
+      } catch (err) {
+        decoder = new TextDecoder('utf-8');
+      }
+
+      const { items } = await parser.parseString(
+        decoder.decode(await response.arrayBuffer())
+      );
       const findLast = items.reduce(
         (all: any, current: any) => {
           if (dayjs(current.pubDate).isAfter(all.pubDate)) {
@@ -298,7 +313,12 @@ export class AutopostService {
           content: state.load.description || state.description,
         });
 
-    const image = await dalle.invoke(generatedTextToBeSentToDallE);
+    const generatedImage = await this._openaiService.generateImage(
+      generatedTextToBeSentToDallE
+    );
+    const image = await this.storage.uploadSimple(
+      'data:image/png;base64,' + generatedImage
+    );
 
     return { ...state, image };
   }

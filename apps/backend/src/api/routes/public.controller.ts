@@ -5,6 +5,7 @@ import {
   Param,
   Post,
   Query,
+  RawBodyRequest,
   Req,
   Res,
   StreamableFile,
@@ -27,6 +28,7 @@ import {
   SafeFetchError,
 } from '@gitroom/nestjs-libraries/dtos/webhooks/safe.fetch';
 import { CreatePublicCommentDto } from '@gitroom/nestjs-libraries/dtos/comments/add.comment.dto';
+import { AutomationService } from '@gitroom/nestjs-libraries/database/prisma/automations/automation.service';
 
 const pump = promisify(pipeline);
 
@@ -36,7 +38,8 @@ export class PublicController {
   constructor(
     private _trackService: TrackService,
     private _agentGraphInsertService: AgentGraphInsertService,
-    private _postsService: PostsService
+    private _postsService: PostsService,
+    private _automationService: AutomationService
   ) {}
   @Post('/agent')
   async createAgent(@Body() body: { text: string; apiKey: string }) {
@@ -51,13 +54,70 @@ export class PublicController {
     return this._agentGraphInsertService.newPost(body.text);
   }
 
+  // The platform checks the callback when its webhooks are subscribed
+  @Get('/automations/:platform')
+  async verifyAutomationWebhook(
+    @Param('platform') platform: string,
+    @Req() req: RawBodyRequest<Request>,
+    @Res() res: Response
+  ) {
+    const verification = await this._automationService.verifyWebhook(
+      platform,
+      req
+    );
+    if (typeof verification !== 'string') {
+      return res.status(403).send();
+    }
+
+    return res.status(200).type('text/plain').send(verification);
+  }
+
+  // Comments and messages of the channels, signed by the platform
+  @Post('/automations/:platform')
+  async automationWebhook(
+    @Param('platform') platform: string,
+    @Req() req: RawBodyRequest<Request>,
+    @Res() res: Response
+  ) {
+    if (!this._automationService.receivesWebhooks(platform)) {
+      return res.status(404).send();
+    }
+
+    if ((await this._automationService.verifyWebhook(platform, req)) !== true) {
+      // a wrong app secret would drop every event without a trace
+      this._automationService.logRejectedWebhook().catch(() => {});
+      return res.status(403).send();
+    }
+
+    // parsed only once the signature is valid
+    let payload: any;
+    try {
+      payload = JSON.parse(req.rawBody!.toString('utf8'));
+    } catch (err) {
+      return res.status(400).send();
+    }
+
+    try {
+      return res
+        .status(200)
+        .json(await this._automationService.processWebhook(platform, payload));
+    } catch (err) {
+      // the platform delivers the events again
+      console.error(
+        `[automations] could not queue a webhook of ${platform}:`,
+        (err as Error)?.message
+      );
+      return res.status(500).send();
+    }
+  }
+
   @Get(`/posts/:id`)
   async getPreview(@Param('id') id: string) {
     // the batch only links the posts in the dashboard, it stays out of the
     // public preview
     return Promise.all(
       (await this._postsService.getPostsRecursively(id, true)).map(
-        async ({ childrenPost, batchId, ...p }) => ({
+        async ({ childrenPost, batchId, automationId, ...p }) => ({
           ...p,
           // The account alone does not say where the post lands: a Discord
           // connection is a whole server, and this is the channel within it.

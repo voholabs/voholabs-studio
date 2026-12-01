@@ -49,6 +49,7 @@ import { HealthController } from '@gitroom/backend/api/routes/health.controller'
 import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
 import { ShortLinkService } from '@gitroom/nestjs-libraries/short-linking/short.link.service';
 import { WebhookController } from '@gitroom/backend/api/routes/webhooks.controller';
+import { AutomationsController } from '@gitroom/backend/api/routes/automations.controller';
 import { SignatureController } from '@gitroom/backend/api/routes/signature.controller';
 import { BriefController } from '@gitroom/backend/api/routes/brief.controller';
 import { HermesController } from '@gitroom/backend/api/routes/hermes.controller';
@@ -93,6 +94,7 @@ const authenticatedController = [
   NotificationsController,
   CopilotController,
   WebhookController,
+  AutomationsController,
   SignatureController,
   BriefController,
   HermesController,

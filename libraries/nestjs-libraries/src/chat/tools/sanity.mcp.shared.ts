@@ -133,13 +133,18 @@ export const resolveSanityCredentials = async (
     organizationId
   );
 
-  const sanity =
+  const listed =
     integrations.find(
       (p) => p.providerIdentifier === SANITY_PROVIDER_IDENTIFIER && !p.disabled
     ) ||
     integrations.find(
       (p) => p.providerIdentifier === SANITY_PROVIDER_IDENTIFIER
     );
+
+  // The list carries no credentials, so the channel itself is read for them.
+  const sanity = listed
+    ? await integrationService.getIntegrationById(organizationId, listed.id)
+    : null;
 
   if (!sanity?.token) {
     return null;

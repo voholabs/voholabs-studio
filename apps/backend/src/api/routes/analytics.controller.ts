@@ -30,6 +30,19 @@ export class AnalyticsController {
     );
   }
 
+  @Get('/:integration/posts')
+  async getIntegrationPosts(
+    @GetOrgFromRequest() org: Organization,
+    @Param('integration') integration: string,
+    @Query('date') date: string
+  ) {
+    return this._postsService.getChannelPostsAnalytics(
+      org.id,
+      integration,
+      +date
+    );
+  }
+
   @Get('/post/:postId')
   async getPostAnalytics(
     @GetOrgFromRequest() org: Organization,

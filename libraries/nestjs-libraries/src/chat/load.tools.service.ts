@@ -124,6 +124,7 @@ export class LoadToolsService {
         - Show how a channel is performing, and how a single published post performed
         - Move a post between draft and the schedule
         - List integrations (channels)
+        - Give the user a link to connect a new channel (integrationConnectTool)
         - List groups (customers) and filter the channels by a group
         - List the posts already on the calendar, edit a post that is on it, change its channel settings, and delete (unschedule) a post
         - Find the next free slot in the schedule
@@ -182,7 +183,7 @@ export class LoadToolsService {
       )}
 `;
       },
-      model: openai('gpt-5.2'),
+      model: openai('gpt-6.2-sol'),
       tools: ({ requestContext }) =>
         toolsForRequest(tools, requestContext as any),
       memory: new Memory({

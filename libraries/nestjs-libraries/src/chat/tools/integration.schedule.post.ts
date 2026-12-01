@@ -30,7 +30,7 @@ import {
 
 // Attachments are either a plain URL string or { path, alt?, thumbnail?,
 // thumbnailTimestamp? }, the same per-media fields as the public API.
-const attachment = z.union([
+export const attachment = z.union([
   attachmentUrl,
   z.object({
     path: attachmentUrl,
@@ -47,7 +47,7 @@ type AttachmentMedia = {
   thumbnailTimestamp?: number;
 };
 
-const toMedia = (a: string | AttachmentMedia): AttachmentMedia =>
+export const toMedia = (a: string | AttachmentMedia): AttachmentMedia =>
   typeof a === 'string'
     ? { path: a }
     : {

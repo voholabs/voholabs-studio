@@ -288,7 +288,8 @@ export class MediaService {
             console.log('Prompt:', prompt);
           }
           return this._openAi.generateImage(prompt);
-        }
+        },
+        !!process.env.STRIPE_PUBLISHABLE_KEY
       );
 
       return generating;

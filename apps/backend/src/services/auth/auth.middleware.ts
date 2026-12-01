@@ -16,6 +16,7 @@ import {
   signSessionToken,
 } from '@gitroom/helpers/auth/session.token';
 import {
+  authCookieBaseOptions,
   clearAuthCookie,
   setAuthCookie,
 } from '@gitroom/backend/services/auth/auth.cookie';
@@ -35,6 +36,18 @@ import {
 export const removeAuth = (res: Response) => {
   clearAuthCookie(res);
   res.header('logout', 'true');
+};
+
+// the selected org or impersonated user is gone: refuse the request instead
+// of running it elsewhere, and let the app reload without the stale cookie
+const refuseStaleSelection = (res: Response, cookie: string) => {
+  res.cookie(cookie, '', {
+    ...authCookieBaseOptions(),
+    expires: new Date(0),
+    maxAge: -1,
+  });
+  res.header('reload', 'true');
+  res.status(403).send();
 };
 
 @Injectable()
@@ -137,22 +150,34 @@ export class AuthMiddleware implements NestMiddleware {
           next();
           return;
         }
+
+        refuseStaleSelection(res, 'impersonate');
+        return;
       }
 
       delete user.password;
       const organization = (
         await this._organizationService.getOrgsByUserId(user.id)
       ).filter((f) => !f.users[0].disabled);
+      const selectedOrg = orgHeader
+        ? organization.find((org) => org.id === orgHeader)
+        : undefined;
+
+      if (orgHeader && !selectedOrg) {
+        refuseStaleSelection(res, 'showorg');
+        return;
+      }
+
       // With the paywall on, a workspace that can use the app comes before
       // one that cannot, so a member invited into a team lands in the team's
       // workspace when their own has no plan.
       const setOrg =
-        organization.find((org) => org.id === orgHeader) ||
+        selectedOrg ||
         (paywallEnabled() && organization.find((org) => canUseApp(org))) ||
         organization.find((org) => org.subscription) ||
         organization[0];
 
-      if (!organization) {
+      if (!setOrg) {
         throw new HttpForbiddenException();
       }
 

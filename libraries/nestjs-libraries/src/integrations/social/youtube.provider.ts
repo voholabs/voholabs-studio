@@ -14,10 +14,12 @@ import { safeFetchStream } from '@gitroom/nestjs-libraries/dtos/webhooks/safe.fe
 import { YoutubeSettingsDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/youtube.settings.dto';
 import {
   BadBody,
+  NotEnoughScopes,
   PublishedWithError,
   RefreshToken,
   SocialAbstract,
   ValidityMedia,
+  rangeReadFailure,
   stripQuery,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import * as process from 'node:process';
@@ -26,6 +28,7 @@ import { createReadStream, statSync } from 'fs';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import { setHeartbeatDetails } from '@gitroom/nestjs-libraries/temporal/temporal.heartbeat';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
+import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
 
 const clientAndYoutube = () => {
   const client = new google.auth.OAuth2({
@@ -55,12 +58,19 @@ const clientAndYoutube = () => {
   return { client, youtube, oauth2, youtubeAnalytics };
 };
 
-@Rules('YouTube must have on video attachment, it cannot be empty')
+@Rules(
+  [
+    'YouTube must have on video attachment, it cannot be empty.',
+    'If the video was made or altered with AI, ask the user if they want to mark it as AI, and set made_with_ai to true only when they say yes. YouTube asks for it only when the content looks realistic, not for animation or clearly unrealistic content.',
+  ].join(' ')
+)
 export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 200; // YouTube has strict upload quotas
   identifier = 'youtube';
   name = 'YouTube';
   isBetweenSteps = true;
+  // The Analytics API has no lookback limit, so the previous period loads too
+  analyticsPreviousPeriod = true;
   dto = YoutubeSettingsDto;
   // Minimum scopes required by the calls this provider actually makes:
   // userinfo.profile -> oauth2.userinfo.get (account id / name / avatar)
@@ -352,6 +362,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     };
   }
 
+  @DashboardFunction()
   async pages(accessToken: string) {
     const { client, youtube } = clientAndYoutube();
     client.setCredentials({ access_token: accessToken });
@@ -365,6 +376,11 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       });
 
       const channels = response.data.items || [];
+      if (!channels.length) {
+        throw new NotEnoughScopes(
+          'This Google account has no YouTube channel, please create one or connect the Google account that owns your channel'
+        );
+      }
 
       return channels.map((channel) => ({
         id: channel.id!,
@@ -379,7 +395,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       }));
     } catch (error) {
       console.error('Failed to fetch YouTube channels:', error);
-      return [];
+      throw error;
     }
   }
 
@@ -435,8 +451,8 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     const { client, youtube } = clientAndYoutube();
     client.setCredentials({ access_token: accessToken });
 
-    // don't go through pages() here, it swallows the real Google error and an
-    // empty list would be reported as a missing channel
+    // don't go through pages() here, it reports an empty list as an account
+    // without a channel
     const { data } = await youtube(client).channels.list({
       part: ['id'],
       mine: true,
@@ -497,7 +513,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       return Number(length);
     }
 
-    return statSync(path).size;
+    return statSync(this.localMediaPath(path, this.identifier)).size;
   }
 
   // Returns a streaming body for the [start, end] byte range of the media so we
@@ -522,9 +538,10 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       // A store that ignores Range (200 with the full file) or answers with an
       // error page would corrupt the upload at this offset.
       if (response.status !== 206) {
+        await response.body?.cancel().catch(() => {});
         throw new BadBody(
           this.identifier,
-          '{}',
+          rangeReadFailure(response),
           '{}',
           'The media storage did not return the requested byte range, please try again'
         );
@@ -533,7 +550,10 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       return response.body;
     }
 
-    return createReadStream(path, { start, end });
+    return createReadStream(this.localMediaPath(path, this.identifier), {
+      start,
+      end,
+    });
   }
 
   // YouTube only applies a custom thumbnail to a Short once the video has
@@ -657,6 +677,9 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
           status: {
             privacyStatus: settings.type,
             selfDeclaredMadeForKids: settings.selfDeclaredMadeForKids === 'yes',
+            ...(this.assetBoolean(settings.made_with_ai)
+              ? { containsSyntheticMedia: true }
+              : {}),
           },
         }),
       }
@@ -959,10 +982,12 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       // Cap below the 10-minute activity timeout of the old workflows using
       // this method, leaving room for one more full upload batch: failing here
       // is safe (no video exists until the upload completes and the abandoned
-      // session just expires), timing the activity out is not.
+      // session just expires), timing the activity out is not. Once the video
+      // exists only the quick thumbnail call is left, never fail it here.
       if (
+        !pendingData.videoId &&
         Date.now() - started >
-        8 * 60 * 1000 - YoutubeProvider.YOUTUBE_UPLOAD_BATCH_MS
+          8 * 60 * 1000 - YoutubeProvider.YOUTUBE_UPLOAD_BATCH_MS
       ) {
         throw new BadBody(
           this.identifier,
@@ -993,14 +1018,22 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     }
   }
 
+  analyticsDays() {
+    return [7, 30, 90];
+  }
+
   async analytics(
     id: string,
     accessToken: string,
-    date: number
+    date: number,
+    offset = 0
   ): Promise<AnalyticsData[]> {
     try {
-      const endDate = dayjs().format('YYYY-MM-DD');
-      const startDate = dayjs().subtract(date, 'day').format('YYYY-MM-DD');
+      // offset moves the window back, its length stays `date` days. Both
+      // dates are inclusive, so an earlier window ends the day before.
+      const end = dayjs().subtract(offset ? offset + 1 : 0, 'day');
+      const endDate = end.format('YYYY-MM-DD');
+      const startDate = end.subtract(date, 'day').format('YYYY-MM-DD');
 
       const { client, youtubeAnalytics } = clientAndYoutube();
       client.setCredentials({ access_token: accessToken });
@@ -1027,6 +1060,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       const acc = [] as any[];
       acc.push({
         label: 'Estimated Minutes Watched',
+        aggregation: 'sum',
         data: mappedData?.map((p: any) => ({
           total: p.estimatedMinutesWatched,
           date: p.day,
@@ -1053,6 +1087,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
 
       acc.push({
         label: 'Subscribers Gained',
+        aggregation: 'sum',
         data: mappedData?.map((p: any) => ({
           total: p.subscribersGained,
           date: p.day,
@@ -1061,6 +1096,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
 
       acc.push({
         label: 'Subscribers Lost',
+        aggregation: 'sum',
         data: mappedData?.map((p: any) => ({
           total: p.subscribersLost,
           date: p.day,
@@ -1069,6 +1105,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
 
       acc.push({
         label: 'Likes',
+        aggregation: 'sum',
         data: mappedData?.map((p: any) => ({
           total: p.likes,
           date: p.day,

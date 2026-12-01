@@ -162,10 +162,37 @@ export class UsersRepository {
   }
 
   // The address of an account closed for abuse: sign-up and sign-in refuse it.
+  // A row starting with `@` (`@example.com`) covers every address at exactly
+  // that domain, not its subdomains or its parent domain.
   isEmailBanned(email: string) {
+    const at = email.lastIndexOf('@');
+    const domain = at < 0 ? '' : `@${email.slice(at + 1).trim()}`;
     return this._banned.model.bannedEmail.findFirst({
-      where: { email: { equals: email, mode: 'insensitive' } },
+      where: {
+        OR: [email, domain]
+          .filter((value) => value.length > 1)
+          .map((value) => ({
+            email: { equals: value, mode: 'insensitive' as const },
+          })),
+      },
       select: { id: true },
+    });
+  }
+
+  // Banning the same value again keeps the first row and its reason.
+  banEmail(email: string, reason?: string) {
+    return this._banned.model.bannedEmail.upsert({
+      where: { email },
+      create: { email, reason: reason || null },
+      update: {},
+      select: { email: true },
+    });
+  }
+
+  listBannedEmails() {
+    return this._banned.model.bannedEmail.findMany({
+      select: { email: true, reason: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
     });
   }
 

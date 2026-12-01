@@ -55,6 +55,7 @@ export type PaywallView =
   | 'payment_failed'
   | 'unavailable'
   | 'start_trial'
+  | 'add_card'
   | 'ended';
 
 export const paywallView = (
@@ -68,6 +69,7 @@ export const paywallView = (
   if (plan.subscription?.paymentFailed) return 'payment_failed';
   if (!plan.offer) return 'unavailable';
   if (returned === 'success' && !plan.refused) return 'processing';
+  if (plan.state === 'card_needed') return 'add_card';
   return plan.trialEligible ? 'start_trial' : 'ended';
 };
 
@@ -129,15 +131,21 @@ const Heading: FC<{ pill?: string; title: string; body?: ReactNode }> = ({
   </div>
 );
 
-// Nothing is deleted while there is no plan; posts that come due fail.
-const NothingDeleted: FC = () => {
+// Nothing is deleted while there is no plan (or no card); posts that come
+// due fail.
+const NothingDeleted: FC<{ card?: boolean }> = ({ card }) => {
   const t = useT();
   return (
     <Notice tone="muted">
-      {t(
-        'base_plan_nothing_deleted',
-        'Nothing is deleted. Posts that come due while there is no plan fail and show as failed in the calendar. You can reschedule them after you pay.'
-      )}
+      {card
+        ? t(
+            'base_plan_nothing_deleted_card',
+            'Nothing is deleted. Posts that come due while there is no card fail and show as failed in the calendar.'
+          )
+        : t(
+            'base_plan_nothing_deleted',
+            'Nothing is deleted. Posts that come due while there is no plan fail and show as failed in the calendar. You can reschedule them after you pay.'
+          )}
     </Notice>
   );
 };
@@ -374,6 +382,41 @@ const PaywallBody: FC<{
         </>
       );
 
+    case 'add_card':
+      return (
+        <>
+          {top}
+          <Heading
+            pill={t('base_plan_pill_card_needed', 'Card needed')}
+            title={t(
+              'base_plan_card_needed_title',
+              'Add a card to keep using Voholabs Studio'
+            )}
+            body={
+              plan?.firstChargeAt
+                ? t(
+                    'base_plan_card_needed_body',
+                    'Your workspace is free until {{date}}. Nothing is charged before then.',
+                    { date: date(plan.firstChargeAt) }
+                  )
+                : plan?.endsAt
+                ? t(
+                    'base_plan_card_needed_body_ending',
+                    'Your free period ends on {{date}}, so the first payment is taken when you add your card.',
+                    { date: date(plan.endsAt) }
+                  )
+                : undefined
+            }
+          />
+          <BasePlanOfferPicker
+            offer={plan!.offer!}
+            trial={false}
+            firstChargeAt={plan?.firstChargeAt}
+          />
+          <NothingDeleted card={true} />
+        </>
+      );
+
     case 'ended':
     default:
       return (
@@ -536,7 +579,8 @@ export const BasePlanPage: FC = () => {
 
   const view = paywallView(plan, returned);
   const shownRefusal =
-    refusal || (view === 'start_trial' || view === 'ended'
+    refusal ||
+    (view === 'start_trial' || view === 'add_card' || view === 'ended'
       ? refusalText(t, plan?.refused)
       : '');
 

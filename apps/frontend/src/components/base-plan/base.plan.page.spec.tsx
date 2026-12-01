@@ -52,6 +52,8 @@ jest.mock('@gitroom/frontend/components/base-plan/base.plan.hooks', () => ({
   useBasePlanSelf: () => ({ data: { orgId: 'org-1' } }),
   useBasePlanWorkspaces: () => ({ data: workspaces }),
   useBasePlanActions: () => ({
+    // The terms read again right before a window's Checkout: unchanged.
+    plan: jest.fn(async () => ({ ok: true, status: 200, body: plan })),
     checkout,
     confirm,
     portal,
@@ -83,6 +85,19 @@ const NEW_SIGNUP = {
   trialEligible: true,
   subscription: null,
   refused: null,
+};
+
+// An existing workspace in its free period without a card on file.
+const CARD_NEEDED = {
+  state: 'card_needed',
+  blocked: true,
+  endsAt: '2027-01-01T00:00:00.000Z',
+  offer: OFFER,
+  trialEligible: false,
+  subscription: null,
+  refused: null,
+  windowSubscribed: false,
+  firstChargeAt: '2027-01-01T00:00:00.000Z',
 };
 
 beforeEach(() => {
@@ -128,6 +143,19 @@ describe('paywallView', () => {
     expect(
       paywallView({ ...NEW_SIGNUP, refused: 'card_in_use' } as any, 'success')
     ).toBe('start_trial');
+    expect(paywallView(CARD_NEEDED as any, 'none')).toBe('add_card');
+    expect(
+      paywallView({ ...CARD_NEEDED, refused: 'card_in_use' } as any, 'success')
+    ).toBe('add_card');
+    expect(paywallView({ ...CARD_NEEDED, offer: null } as any, 'none')).toBe(
+      'unavailable'
+    );
+    expect(
+      paywallView(
+        { ...CARD_NEEDED, state: 'window', blocked: false, windowSubscribed: true } as any,
+        'success'
+      )
+    ).toBe('started');
   });
 });
 
@@ -184,6 +212,70 @@ describe('Paywall page', () => {
     expect(container.textContent).toMatch(/Nothing is deleted/);
     expect(container.textContent).toMatch(/fail and show as failed/);
     expect(container.textContent).not.toMatch(/held|paused|resume/i);
+  });
+
+  it('asks a free period without a card for one, with no charge until its end', async () => {
+    plan = CARD_NEEDED;
+    workspaces = [
+      { id: 'org-1', name: 'Mine' },
+      { id: 'org-2', name: 'Team' },
+    ];
+    const { container } = render(<BasePlanPage />);
+    expect(screen.getByText('Card needed')).not.toBeNull();
+    expect(
+      screen.getByText('Add a card to keep using Voholabs Studio')
+    ).not.toBeNull();
+    expect(container.textContent).toMatch(
+      /Your workspace is free until Jan 1, 2027\. Nothing is charged before then\./
+    );
+    expect(container.textContent).toMatch(
+      /No charge until Jan 1, 2027\. After that it is £9 a month until you cancel\./
+    );
+    expect(container.textContent).toMatch(
+      /A card can pay for one Voholabs Studio account only\./
+    );
+    expect(container.textContent).toMatch(
+      /Nothing is deleted\. Posts that come due while there is no card fail and show as failed in the calendar\./
+    );
+    expect(container.textContent).not.toMatch(/days free|trial/i);
+    expect(container.textContent).not.toMatch(/[—!]/);
+    // The same ways out as any blocked workspace.
+    expect(screen.getByRole('button', { name: 'Team' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Log out' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete Account' })).not.toBeNull();
+
+    checkout.mockResolvedValue({ ok: true, status: 200, body: { url: '' } });
+    fireEvent.click(screen.getByRole('radio', { name: /Yearly/ }));
+    expect(container.textContent).toMatch(/After that it is £59 a year/);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add card' }));
+    });
+    expect(checkout).toHaveBeenCalledWith('year');
+  });
+
+  it('says a card that was refused leaves the workspace waiting for one', () => {
+    plan = { ...CARD_NEEDED, refused: 'card_in_use' };
+    render(<BasePlanPage />);
+    expect(
+      screen.getByText(
+        'This card is already used by another Voholabs Studio account. Use a different card, or contact support.'
+      )
+    ).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Add card' })).not.toBeNull();
+  });
+
+  it('charges at once when the free period ends within two days', () => {
+    plan = {
+      ...CARD_NEEDED,
+      endsAt: '2026-12-02T00:00:00.000Z',
+      firstChargeAt: null,
+    };
+    const { container } = render(<BasePlanPage />);
+    expect(container.textContent).toMatch(
+      /Your free period ends on Dec 2, 2026, so the first payment is taken when you add your card\./
+    );
+    expect(container.textContent).toMatch(/You pay £9 today/);
+    expect(screen.getByRole('button', { name: 'Subscribe' })).not.toBeNull();
   });
 
   it('asks for a new card after a failed payment', async () => {

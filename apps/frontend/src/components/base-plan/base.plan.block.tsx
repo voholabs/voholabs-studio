@@ -29,7 +29,7 @@ import {
 
 // The states that have a Plan block in Settings. `included`, and any state
 // this build does not know, show none.
-export const PLAN_BLOCK_STATES = ['trial', 'paid', 'window', 'plus'];
+export const PLAN_BLOCK_STATES = ['trial', 'paid', 'window', 'card_needed', 'plus'];
 
 const PlanActions: FC<{ plan: BasePlanState }> = ({ plan }) => {
   const t = useT();
@@ -54,8 +54,8 @@ const PlanActions: FC<{ plan: BasePlanState }> = ({ plan }) => {
               )
             : plan.windowSubscribed && windowEndsAt
             ? t(
-                'base_plan_cancel_window_message',
-                'Nothing is charged. The workspace stays free until {{date}}, then it needs a subscription.',
+                'base_plan_cancel_window_stops',
+                'The workspace stops working at once, until you add a card again. Nothing has been charged, and with a card it stays free until {{date}}.',
                 { date: f.dayMonthYear(new Date(windowEndsAt)) }
               )
             : t(
@@ -232,6 +232,8 @@ export const BasePlanBlock: FC = () => {
         : t('base_plan_monthly', 'Monthly')
       : plan.state === 'plus'
       ? t('base_plan_pill_plus', 'Plus')
+      : plan.state === 'card_needed'
+      ? t('base_plan_pill_card_needed', 'Card needed')
       : t('base_plan_pill_window', 'Free period');
 
   return (
@@ -261,9 +263,39 @@ export const BasePlanBlock: FC = () => {
         </>
       )}
 
+      {plan.state === 'card_needed' && (
+        <>
+          <div className="text-[14px] leading-[1.55]">
+            {plan.firstChargeAt
+              ? t(
+                  'base_plan_block_card_needed',
+                  'Add a card to keep using this workspace. It stays free until {{date}}, and nothing is charged before then.',
+                  { date: date(plan.firstChargeAt) }
+                )
+              : t(
+                  'base_plan_block_card_needed_now',
+                  'Add a card to keep using this workspace. The first payment is taken when you add it.'
+                )}
+          </div>
+          {plan.offer && (
+            <BasePlanOfferPicker
+              offer={plan.offer}
+              trial={false}
+              firstChargeAt={plan.firstChargeAt}
+            />
+          )}
+        </>
+      )}
+
       {plan.state === 'window' && !plan.windowSubscribed && (
         <>
           <div className="text-[14px] leading-[1.55]">
+            {plan.cardNeededFrom &&
+              `${t(
+                'base_plan_block_card_by',
+                'Add a card by {{date}} to keep using this workspace.',
+                { date: date(plan.cardNeededFrom) }
+              )} `}
             {plan.endsAt
               ? t(
                   'base_plan_block_window',

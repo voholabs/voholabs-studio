@@ -178,7 +178,7 @@ describe('Plan block', () => {
       /Add a card now\. No charge until Jan 1, 2027\. After that it is £9 a month until you cancel\./
     );
     expect(container.textContent).not.toMatch(/You pay .* today/);
-    expect(screen.getByRole('button', { name: 'Subscribe' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Add card' })).not.toBeNull();
   });
 
   it('reads the terms again before Checkout and asks for a second press when they changed', async () => {
@@ -199,7 +199,7 @@ describe('Plan block', () => {
     });
     const { container, rerender } = render(<BasePlanBlock />);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Subscribe' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Add card' }));
     });
     expect(checkout).not.toHaveBeenCalled();
     expect(swrMutate).toHaveBeenCalledWith(
@@ -233,7 +233,7 @@ describe('Plan block', () => {
     checkout.mockResolvedValue({ ok: false, status: 400, body: { message: 'x' } });
     const { container } = render(<BasePlanBlock />);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Subscribe' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Add card' }));
     });
     expect(checkout).toHaveBeenCalledWith('month');
     expect(container.textContent).not.toMatch(/The terms have changed/);
@@ -250,6 +250,40 @@ describe('Plan block', () => {
     const { container } = render(<BasePlanBlock />);
     expect(container.textContent).toMatch(/You pay £9 today/);
     expect(container.textContent).not.toMatch(/No charge until/);
+  });
+
+  it('asks a window waiting for its card for one, with the offer and no trial', () => {
+    plan = {
+      ...base,
+      state: 'card_needed',
+      blocked: true,
+      endsAt: '2027-01-01T00:00:00.000Z',
+      windowSubscribed: false,
+      firstChargeAt: '2027-01-01T00:00:00.000Z',
+    };
+    const { container } = render(<BasePlanBlock />);
+    expect(container.textContent).toMatch(/Card needed/);
+    expect(container.textContent).toMatch(
+      /Add a card to keep using this workspace\. It stays free until Jan 1, 2027, and nothing is charged before then\./
+    );
+    expect(container.textContent).toMatch(/No charge until Jan 1, 2027/);
+    expect(container.textContent).not.toMatch(/days free/);
+    expect(screen.getByRole('button', { name: 'Add card' })).not.toBeNull();
+  });
+
+  it('says when a card is needed while the rule is still ahead', () => {
+    plan = {
+      ...base,
+      state: 'window',
+      endsAt: '2027-01-01T00:00:00.000Z',
+      windowSubscribed: false,
+      firstChargeAt: '2027-01-01T00:00:00.000Z',
+      cardNeededFrom: '2026-12-15T00:00:00.000Z',
+    };
+    const { container } = render(<BasePlanBlock />);
+    expect(container.textContent).toMatch(
+      /Add a card by Dec 15, 2026 to keep using this workspace\./
+    );
   });
 
   it('shows a window with its card saved, the first payment date and cancel', async () => {
@@ -272,8 +306,8 @@ describe('Plan block', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Cancel plan' }));
     });
-    expect(deleteDialog.mock.calls[0][0]).toMatch(
-      /Nothing is charged\. The workspace stays free until Jan 1, 2027/
+    expect(deleteDialog.mock.calls[0][0]).toBe(
+      'The workspace stops working at once, until you add a card again. Nothing has been charged, and with a card it stays free until Jan 1, 2027.'
     );
     expect(cancel).toHaveBeenCalled();
   });
@@ -362,8 +396,36 @@ describe('Header notice', () => {
     expect(link.getAttribute('title')).toBe('Your plan');
   });
 
-  it('shows nothing for included, Plus, paid, none or unknown', () => {
-    for (const state of ['included', 'plus', 'paid', 'none', 'something_new']) {
+  it('asks for a card by its date while the card rule is still ahead', () => {
+    user = {
+      plan: {
+        state: 'window',
+        blocked: false,
+        endsAt: '2027-01-01T00:00:00.000Z',
+        cardNeededFrom: '2026-12-15T00:00:00.000Z',
+      },
+    };
+    const { unmount } = render(<TrialBanner />);
+    const link = screen.getByRole('link');
+    expect(link.textContent).toBe('Add a card by Dec 15, 2026');
+    expect(link.getAttribute('href')).toBe('/settings?tab=plan');
+    unmount();
+    // With its card on file it reads as before.
+    user = {
+      plan: {
+        state: 'window',
+        blocked: false,
+        endsAt: '2027-01-01T00:00:00.000Z',
+        windowSubscribed: true,
+        cardNeededFrom: null,
+      },
+    };
+    render(<TrialBanner />);
+    expect(screen.getByRole('link').textContent).toBe('Free until Jan 1, 2027');
+  });
+
+  it('shows nothing for included, Plus, paid, card needed, none or unknown', () => {
+    for (const state of ['included', 'plus', 'paid', 'card_needed', 'none', 'something_new']) {
       user = {
         trialEndsAt: '2027-01-01T00:00:00.000Z',
         plan: { state, blocked: false, endsAt: '2027-01-01T00:00:00.000Z' },

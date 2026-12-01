@@ -172,6 +172,8 @@ export const BasePlanOfferPicker: FC<{
           ? t('base_plan_start_trial', 'Start {{days}} days free', {
               days: offer.trialDays,
             })
+          : firstChargeAt
+          ? t('base_plan_add_card', 'Add card')
           : t('base_plan_subscribe', 'Subscribe')}
       </button>
 

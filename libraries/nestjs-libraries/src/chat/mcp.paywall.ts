@@ -19,7 +19,7 @@ export const mcpPaymentRequired = (
 
   res.status(402).json({
     error: 'payment_required',
-    error_description: paywallMessage(),
+    error_description: paywallMessage(org),
   });
 
   return true;

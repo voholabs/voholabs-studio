@@ -35,7 +35,7 @@ export class SubscriptionExceptionFilter implements ExceptionFilter {
 
     const message = trialCap
       ? trialCapMessage(error.section as 'channel' | 'posts_per_month')
-      : getErrorMessage(error);
+      : getErrorMessage(error, org);
 
     // The trial is over: there is nothing to upgrade inside the app, so the
     // frontend moves the browser to the "trial ended" page instead of showing
@@ -88,13 +88,16 @@ export class SubscriptionExceptionFilter implements ExceptionFilter {
   }
 }
 
-const getErrorMessage = (error: {
-  section: Sections;
-  action: AuthorizationActions;
-}) => {
+const getErrorMessage = (
+  error: {
+    section: Sections;
+    action: AuthorizationActions;
+  },
+  org?: AccessOrganization
+) => {
   switch (error.section) {
     case Sections.TRIAL:
-      return trialExpiredMessage();
+      return trialExpiredMessage(org);
     case Sections.ONBOARDING:
       return 'Please finish setting up your account first.';
     case Sections.TERMS:

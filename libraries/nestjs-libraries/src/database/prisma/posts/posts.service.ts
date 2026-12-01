@@ -16,6 +16,7 @@ import {
   hasAccess,
   paidOnlyChannelMessage,
   paywallEnabled,
+  planEndedPostMessage,
   planStateOf,
   providerNeedsPaidPlan,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
@@ -290,10 +291,18 @@ export class PostsService {
   // while the paywall is off, otherwise only while the workspace can use the
   // app (an active row, or Plus active on its wallet).
   async organizationCanPublish(orgId: string) {
+    return !(await this.organizationPublishRefusal(orgId));
+  }
+
+  // The same check, as the error a post that comes due gets when it may not
+  // go out (`planEndedPostMessage`, worded for the workspace's state), or
+  // null when it may.
+  async organizationPublishRefusal(orgId: string) {
     if (!paywallEnabled()) {
-      return true;
+      return null;
     }
-    return canUseApp(await this._postRepository.organizationPlanState(orgId));
+    const org = await this._postRepository.organizationPlanState(orgId);
+    return canUseApp(org) ? null : planEndedPostMessage(org);
   }
 
   searchForMissingThreeHoursPosts() {

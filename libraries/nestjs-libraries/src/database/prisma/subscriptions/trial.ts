@@ -1,5 +1,8 @@
 import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc';
 import type { Wallet } from '@prisma/client';
+
+dayjs.extend(utc);
 
 /**
  * Access / free trial.
@@ -403,12 +406,50 @@ export const trialDaysLeft = (org?: AccessOrganization | null) => {
 export const newTrialCancelAt = () =>
   dayjs().add(trialPeriodDays(), 'day').toDate();
 
-export const trialExpiredMessage = () =>
-  'Your workspace has no active plan. Choose a plan to carry on.';
+export const HOUR_MS = 3_600_000;
 
-// The error a post gets when it comes due for a workspace without a plan.
-export const planEndedPostMessage = () =>
-  'Failed to post: this workspace has no active plan.';
+// A free window's Checkout sets the subscription's trial end to the window's
+// end, so the first payment is taken then. Stripe takes a trial end only at
+// least 48 hours ahead; the Checkout page stays open for an hour, so a window
+// that ends sooner than both is charged at Checkout instead.
+export const TRIAL_END_LEAD_MS = 48 * HOUR_MS;
+export const WINDOW_CHECKOUT_OPEN_MS = HOUR_MS;
+
+// The end of the free window of a workspace that needs a card, as the
+// refusals say it ("1 January 2027"), while a card added now is not charged
+// before it. Null when it would be charged at Checkout.
+const cardNeededChargeDate = (org?: AccessOrganization | null) => {
+  const end = org?.subscription?.cancelAt;
+  return end &&
+    dayjs(end).diff(dayjs()) >= TRIAL_END_LEAD_MS + WINDOW_CHECKOUT_OPEN_MS
+    ? dayjs.utc(end).format('D MMMM YYYY')
+    : null;
+};
+
+// The refusal of a workspace in the `card_needed` state, with where to add
+// the card (`where`: "at <url>" or "to carry on").
+const cardNeededMessage = (
+  org: AccessOrganization | null | undefined,
+  where: string
+) => {
+  const date = cardNeededChargeDate(org);
+  return `This workspace needs a card on file to keep working. Add one ${where}${
+    date ? `: nothing is charged before ${date}` : ''
+  }.`;
+};
+
+// The app's refusal of a workspace that cannot use it.
+export const trialExpiredMessage = (org?: AccessOrganization | null) =>
+  planStateOf(org) === 'card_needed'
+    ? cardNeededMessage(org, 'to carry on')
+    : 'Your workspace has no active plan. Choose a plan to carry on.';
+
+// The error a post gets when it comes due for a workspace that cannot use
+// the app: no plan, or a free window without its card (`card_needed`).
+export const planEndedPostMessage = (org?: AccessOrganization | null) =>
+  planStateOf(org) === 'card_needed'
+    ? 'Failed to post: this workspace needs a card on file.'
+    : 'Failed to post: this workspace has no active plan.';
 
 // The plan page a blocked workspace is sent to.
 export const paywallPath = '/trial-ended';
@@ -426,9 +467,12 @@ export const trialCapMessage = (section: 'channel' | 'posts_per_month') =>
       : `${trialPostsPerMonth()} posts a month`
   } and this workspace has reached it. The limit lifts when the trial ends and the plan starts.`;
 
-// The answer of the public API and the MCP to a workspace without a plan.
-export const paywallMessage = () =>
-  `Your workspace has no active plan. Choose a plan at ${process.env.FRONTEND_URL}${paywallPath} to carry on.`;
+// The answer of the public API and the MCP to a workspace that cannot use
+// the app: no plan, or a free window without its card (`card_needed`).
+export const paywallMessage = (org?: AccessOrganization | null) =>
+  planStateOf(org) === 'card_needed'
+    ? cardNeededMessage(org, `at ${process.env.FRONTEND_URL}${paywallPath}`)
+    : `Your workspace has no active plan. Choose a plan at ${process.env.FRONTEND_URL}${paywallPath} to carry on.`;
 
 // What a session without a plan may still call: reading itself, switching
 // workspace, accepting an invite to another workspace, paying, fixing a card,

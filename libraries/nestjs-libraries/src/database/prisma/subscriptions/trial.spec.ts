@@ -22,6 +22,7 @@ import {
   planStateOf,
   providerNeedsPaidPlan,
   trialEndsAt,
+  trialExpiredMessage,
   trialMaxChannels,
   trialPostsPerMonth,
   windowCardRequiredFrom,
@@ -389,6 +390,61 @@ describe('paywall paths and messages', () => {
     expect(planEndedPostMessage()).toBe(
       'Failed to post: this workspace has no active plan.'
     );
+  });
+
+  describe('for a free window without a card (card_needed)', () => {
+    const until = new Date('2027-01-01T00:00:00.000Z');
+    const window = (cancelAt: Date) => ({
+      subscription: row({ subscriptionTier: 'BASE', provider: 'stripe', cancelAt }),
+    });
+    beforeEach(() => {
+      process.env.FRONTEND_URL = 'https://studio.example';
+      process.env.PAYWALL_ENFORCED = 'true';
+    });
+
+    it('says a card is needed and that nothing is charged before the window ends', () => {
+      expect(planStateOf(window(until))).toBe('card_needed');
+      expect(paywallMessage(window(until))).toBe(
+        'This workspace needs a card on file to keep working. Add one at https://studio.example/trial-ended: nothing is charged before 1 January 2027.'
+      );
+      expect(trialExpiredMessage(window(until))).toBe(
+        'This workspace needs a card on file to keep working. Add one to carry on: nothing is charged before 1 January 2027.'
+      );
+      expect(planEndedPostMessage(window(until))).toBe(
+        'Failed to post: this workspace needs a card on file.'
+      );
+    });
+
+    it('drops the no-charge line in the last two days, when a card is charged at once', () => {
+      const soon = dayjs().add(30, 'hour').toDate();
+      expect(paywallMessage(window(soon))).toBe(
+        'This workspace needs a card on file to keep working. Add one at https://studio.example/trial-ended.'
+      );
+      expect(trialExpiredMessage(window(soon))).toBe(
+        'This workspace needs a card on file to keep working. Add one to carry on.'
+      );
+    });
+
+    it('keeps the no plan wording for every other blocked workspace', () => {
+      const expired = { subscription: row({ cancelAt: past() }) };
+      expect(planStateOf(expired)).toBe('none');
+      expect(paywallMessage(expired)).toBe(
+        'Your workspace has no active plan. Choose a plan at https://studio.example/trial-ended to carry on.'
+      );
+      expect(trialExpiredMessage(expired)).toBe(
+        'Your workspace has no active plan. Choose a plan to carry on.'
+      );
+      expect(planEndedPostMessage(expired)).toBe(
+        'Failed to post: this workspace has no active plan.'
+      );
+    });
+
+    it('keeps the no plan wording with the paywall off', () => {
+      delete process.env.PAYWALL_ENFORCED;
+      expect(planEndedPostMessage(window(until))).toBe(
+        'Failed to post: this workspace has no active plan.'
+      );
+    });
   });
 });
 

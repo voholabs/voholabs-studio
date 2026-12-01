@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
-  planEndedPostMessage,
   providerNeedsPaidPlan,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 import {
@@ -152,17 +151,11 @@ export class PostActivity {
   // version runs it, including posts already waiting when the plan ended.
   // Checked before anything is charged.
   private async assertCanPublish(integration: Integration) {
-    if (
-      !(await this._postService.organizationCanPublish(
-        integration.organizationId
-      ))
-    ) {
-      throw new BadBody(
-        integration.providerIdentifier,
-        '',
-        '',
-        planEndedPostMessage()
-      );
+    const refusal = await this._postService.organizationPublishRefusal(
+      integration.organizationId
+    );
+    if (refusal) {
+      throw new BadBody(integration.providerIdentifier, '', '', refusal);
     }
   }
 

@@ -230,6 +230,23 @@ describe('organizationCanPublish', () => {
     await expect(service.organizationCanPublish('org')).resolves.toBe(true);
   });
 
+  it('names the refusal for the state: a card needed, or no plan', async () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    const refusal = (planState: any) =>
+      setup(planState).service.organizationPublishRefusal('org');
+    await expect(
+      refusal({ subscription: row({ subscriptionTier: 'BASE', provider: 'stripe' }) })
+    ).resolves.toBe('Failed to post: this workspace needs a card on file.');
+    await expect(
+      refusal({ subscription: row({ cancelAt: past() }) })
+    ).resolves.toBe('Failed to post: this workspace has no active plan.');
+    await expect(
+      refusal({
+        subscription: row({ subscriptionTier: 'BASE', provider: 'studio-stripe-window' }),
+      })
+    ).resolves.toBeNull();
+  });
+
   it('with the paywall on, a workspace without a row publishes as today', async () => {
     process.env.PAYWALL_ENFORCED = 'true';
     const { service } = setup({ subscription: null, wallet: null });

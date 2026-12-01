@@ -16,6 +16,7 @@ import {
   BASE_PROVIDERS,
   BASE_WINDOW_PROVIDER,
   canUseApp,
+  HOUR_MS,
   cardExemption,
   cardNeededFrom,
   isActiveSubscription,
@@ -23,8 +24,10 @@ import {
   paywallEnabled,
   paywallPath,
   planStateOf,
+  TRIAL_END_LEAD_MS,
   trialMaxChannels,
   trialPostsPerMonth,
+  WINDOW_CHECKOUT_OPEN_MS,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 import { BasePlanRepository } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/base.plan.repository';
 
@@ -44,18 +47,11 @@ import { BasePlanRepository } from '@gitroom/nestjs-libraries/database/prisma/su
 
 const SERVICE = 'studio';
 const KIND = 'base';
-const HOUR_MS = 3_600_000;
 // Channels on a row that has no channel cap.
 const UNCAPPED_CHANNELS = 1000000;
 // The provider of a row no base subscription drives (the column's default).
 const PLAIN_PROVIDER = 'stripe';
 
-// A free window's Checkout sets the subscription's trial end to the window's
-// end, so the first payment is taken then. Stripe takes a trial end only at
-// least 48 hours ahead; the Checkout page stays open for an hour, so a window
-// that ends sooner than both is charged at Checkout instead.
-const TRIAL_END_LEAD_MS = 48 * HOUR_MS;
-const WINDOW_CHECKOUT_OPEN_MS = HOUR_MS;
 
 // Stripe statuses of a subscription in good standing (the row is open).
 const GOOD_STATUSES = ['trialing', 'active'];

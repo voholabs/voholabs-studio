@@ -117,6 +117,27 @@ describe('PublicAuthMiddleware paywall', () => {
       }
     });
 
+    it('tells a window without a card that it needs one, and until when nothing is charged', async () => {
+      const window = {
+        subscriptionTier: 'BASE',
+        provider: 'stripe',
+        cancelAt: new Date('2027-01-01T00:00:00.000Z'),
+      };
+      const { res } = await run('key', { id: 'o', subscription: window });
+      expect(res.json).toHaveBeenCalledWith({
+        msg: 'This workspace needs a card on file to keep working. Add one at https://studio.example.com/trial-ended: nothing is charged before 1 January 2027.',
+        url: 'https://studio.example.com/trial-ended',
+      });
+    });
+
+    it('keeps the no plan wording for a workspace without a plan', async () => {
+      const { res } = await run('key', { id: 'o', subscription: expired });
+      expect(res.json).toHaveBeenCalledWith({
+        msg: 'Your workspace has no active plan. Choose a plan at https://studio.example.com/trial-ended to carry on.',
+        url: 'https://studio.example.com/trial-ended',
+      });
+    });
+
     it('lets through an active row, no row and Plus', async () => {
       for (const org of [
         { id: 'o', subscription: { ...expired, cancelAt: null as Date | null } },

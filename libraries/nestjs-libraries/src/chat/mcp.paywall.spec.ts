@@ -66,6 +66,25 @@ describe('mcpPaymentRequired', () => {
     expect(answer({ id: 'o', subscription: window }).answered).toBe(false);
   });
 
+  it('words the 402 for the state: no plan, or a window without a card', () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    const window = {
+      subscriptionTier: 'BASE',
+      provider: 'stripe',
+      cancelAt: new Date('2027-01-01T00:00:00.000Z'),
+    };
+    expect(answer({ id: 'o', subscription: expired }).res.json).toHaveBeenCalledWith({
+      error: 'payment_required',
+      error_description:
+        'Your workspace has no active plan. Choose a plan at https://studio.example.com/trial-ended to carry on.',
+    });
+    expect(answer({ id: 'o', subscription: window }).res.json).toHaveBeenCalledWith({
+      error: 'payment_required',
+      error_description:
+        'This workspace needs a card on file to keep working. Add one at https://studio.example.com/trial-ended: nothing is charged before 1 January 2027.',
+    });
+  });
+
   it('lets an active row, no row and Plus through with the paywall on', () => {
     process.env.PAYWALL_ENFORCED = 'true';
     for (const org of [

@@ -115,4 +115,38 @@ describe('SubscriptionExceptionFilter', () => {
       redirect: true,
     });
   });
+
+  it('tells a workspace without a plan to choose one', () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    expect(refuse(Sections.TRIAL, { subscription: trialRow(past()) })).toEqual({
+      statusCode: 402,
+      message: 'Your workspace has no active plan. Choose a plan to carry on.',
+      section: 'trial',
+      url: 'https://studio.test/trial-ended',
+      redirect: true,
+    });
+  });
+
+  it('tells a free window without a card that it needs one, and until when nothing is charged', () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    const window = {
+      subscriptionTier: 'BASE',
+      provider: 'stripe',
+      cancelAt: new Date('2027-01-01T00:00:00.000Z'),
+      deletedAt: null as Date | null,
+    };
+    expect(refuse(Sections.TRIAL, { subscription: window })).toEqual({
+      statusCode: 402,
+      message:
+        'This workspace needs a card on file to keep working. Add one to carry on: nothing is charged before 1 January 2027.',
+      section: 'trial',
+      url: 'https://studio.test/trial-ended',
+      redirect: true,
+    });
+    // A card added in the window's last two days is charged at once.
+    const soon = { ...window, cancelAt: new Date(Date.now() + day) };
+    expect(refuse(Sections.TRIAL, { subscription: soon }).message).toBe(
+      'This workspace needs a card on file to keep working. Add one to carry on.'
+    );
+  });
 });

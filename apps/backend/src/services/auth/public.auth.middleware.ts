@@ -71,7 +71,7 @@ export class PublicAuthMiddleware implements NestMiddleware {
       // plan, the same as impersonating it in the app.
       if (paywallEnabled() && !canUseApp(org)) {
         res.status(HttpStatus.PAYMENT_REQUIRED).json({
-          msg: paywallMessage(),
+          msg: paywallMessage(org),
           url: `${process.env.FRONTEND_URL}${paywallPath}`,
         });
         return;

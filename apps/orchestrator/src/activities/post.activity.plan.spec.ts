@@ -44,7 +44,7 @@ const posts = [
   { id: 'p1', content: 'hello', settings: '{}', image: '[]' },
 ] as any;
 
-const setup = (canPublish: boolean) => {
+const setup = (canPublish: boolean, refusal = planEndedPostMessage()) => {
   const order: string[] = [];
   const provider = {
     editor: 'normal',
@@ -58,9 +58,9 @@ const setup = (canPublish: boolean) => {
     }),
   };
   const postsService = {
-    organizationCanPublish: jest.fn(async () => {
+    organizationPublishRefusal: jest.fn(async () => {
       order.push('plan');
-      return canPublish;
+      return canPublish ? null : refusal;
     }),
     organizationHasPaidPlan: jest.fn(async () => false),
     updateTags: jest.fn(async (_org: string, p: any) => p),
@@ -109,7 +109,7 @@ describe('the publish guard in PostActivity', () => {
       expect(err.nonRetryable).toBe(true);
       expect(err.message).toBe(planEndedPostMessage());
       expect(err.message).toBe('Failed to post: this workspace has no active plan.');
-      expect(postsService.organizationCanPublish).toHaveBeenCalledWith('org');
+      expect(postsService.organizationPublishRefusal).toHaveBeenCalledWith('org');
       expect(walletBilling.charge).not.toHaveBeenCalled();
       expect(provider.post).not.toHaveBeenCalled();
       expect(postsService.updateTags).not.toHaveBeenCalled();
@@ -125,6 +125,17 @@ describe('the publish guard in PostActivity', () => {
     expect(err.message).toBe(planEndedPostMessage());
     expect(walletBilling.charge).not.toHaveBeenCalled();
     expect(provider.comment).not.toHaveBeenCalled();
+  });
+
+  it('fails with the refusal worded for the workspace (a card needed)', async () => {
+    const card = 'Failed to post: this workspace needs a card on file.';
+    const { activity, provider } = setup(false, card);
+    const err = await activity
+      .postSocial(integration('threads'), posts)
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(BadBody);
+    expect(err.message).toBe(card);
+    expect(provider.post).not.toHaveBeenCalled();
   });
 
   it('publishes when the workspace can (paywall off, a plan, Plus, a whitelist or no row)', async () => {

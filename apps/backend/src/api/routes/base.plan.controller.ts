@@ -125,7 +125,8 @@ export class BasePlanController {
   }
 
   // The plan ends at the end of the trial or the paid span; access stays
-  // until then.
+  // until then. A free window's subscription ends at once, and the workspace
+  // waits for a card again.
   @Post('/cancel')
   cancel(@GetOrgFromRequest() org: OrgWithRole, @GetUserFromRequest() user: User) {
     return this.setCancelled(org, user, true);

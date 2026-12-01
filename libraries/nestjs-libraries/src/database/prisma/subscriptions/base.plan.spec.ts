@@ -17,6 +17,7 @@ import {
   noCardMessage,
 } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/base.plan.service';
 import { BasePlanRepository } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/base.plan.repository';
+import { CARD_EXEMPTIONS } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 
 // The base plan against an in-memory workspace and card table and a stub
 // Stripe client: nothing leaves the process.
@@ -570,46 +571,98 @@ describe('free window subscription', () => {
     expect((await service.plan('org-1')).state).toBe('paid');
   });
 
-  it('cancelled before the window end: nothing charged, the plain window comes back with its date', async () => {
-    const { service, stripe, stripeState, org, until } = setup();
+  it('cancel ends a window subscription at once: nothing charged, the window waits for a card with its date', async () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    const { service, stripe, org, until } = setup();
     await service.syncSubscription('sub_1');
+    expect((await service.plan('org-1')).blocked).toBe(false);
     await service.setCancelled('org-1', true);
-    expect(stripe.subscriptions.update).toHaveBeenCalledWith('sub_1', {
-      cancel_at_period_end: true,
+    expect(stripe.subscriptions.cancel).toHaveBeenCalledWith('sub_1', {
+      cancellation_details: { comment: 'window_cancelled' },
     });
-    let state = await service.plan('org-1');
-    expect(state).toMatchObject({
-      state: 'window',
-      windowSubscribed: true,
-      subscription: { nextChargeAt: null, cancelsAt: until.toISOString() },
-    });
-    // Resuming takes it back.
-    await service.setCancelled('org-1', false);
-    state = await service.plan('org-1');
-    expect(state.subscription).toMatchObject({
-      nextChargeAt: until.toISOString(),
-      cancelsAt: null,
-    });
-    // Cancelled again, and the window ends: Stripe cancels it without a charge.
-    await service.setCancelled('org-1', true);
-    stripeState.sub = {
-      ...stripeState.sub,
-      status: 'canceled',
-      ended_at: stripeState.sub.trial_end,
-    };
-    await service.syncSubscription('sub_1');
+    expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+    expect(stripe.refunds.create).not.toHaveBeenCalled();
     expect(org.subscription).toMatchObject({
       subscriptionTier: 'BASE',
       totalChannels: 1000000,
       provider: 'stripe',
       cancelAt: until,
     });
+    expect(await service.plan('org-1')).toMatchObject({
+      state: 'card_needed',
+      blocked: true,
+      windowSubscribed: false,
+      endsAt: until.toISOString(),
+      firstChargeAt: until.toISOString(),
+      trialEligible: false,
+      refused: null,
+      offer: { monthly: 900, yearly: 5900 },
+    });
+    // Nothing is left to resume.
+    await expect(service.setCancelled('org-1', false)).rejects.toBeInstanceOf(
+      BasePlanUnavailableError
+    );
+  });
+
+  it('a card can be added again after every cancel, each time free until the window end', async () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    const { service, stripe, stripeState, org, until } = setup();
+    await service.syncSubscription('sub_1');
+    for (const id of ['sub_2', 'sub_3']) {
+      await service.setCancelled('org-1', true);
+      expect((await service.plan('org-1')).state).toBe('card_needed');
+      (stripe.checkout.sessions.create as jest.Mock).mockClear();
+      await service.createCheckout({
+        organizationId: 'org-1',
+        interval: 'month',
+        returnUrl: 'https://studio.test/trial-ended',
+      });
+      const params = (stripe.checkout.sessions.create as jest.Mock).mock.calls[0][0];
+      expect(params.subscription_data.trial_end).toBe(sec(until.getTime()));
+      expect(params.subscription_data.trial_period_days).toBeUndefined();
+      expect(params.subscription_data.metadata).toMatchObject({ trial: '0', window: '1' });
+      // The same card is this workspace's already.
+      stripeState.sub = subscription({
+        id,
+        trial_end: sec(until.getTime()),
+        metadata: { ...BASE_META, trial: '0', window: '1' },
+      });
+      expect(await service.syncSubscription(id)).toEqual({});
+      expect(org.subscription).toMatchObject({ provider: 'studio-stripe-window', identifier: id });
+      expect(await service.plan('org-1')).toMatchObject({
+        state: 'window',
+        blocked: false,
+        windowSubscribed: true,
+      });
+    }
     expect(stripe.refunds.create).not.toHaveBeenCalled();
   });
 
-  it('cancelled at once before the window end keeps the window to its date, waiting for a card', async () => {
+  it('with the paywall off, a cancelled window subscription leaves the window open as before', async () => {
+    const { service, until } = setup();
+    await service.syncSubscription('sub_1');
+    await service.setCancelled('org-1', true);
+    expect(await service.plan('org-1')).toMatchObject({
+      state: 'window',
+      blocked: false,
+      endsAt: until.toISOString(),
+      cardNeededFrom: null,
+    });
+  });
+
+  it('a window subscription set to end with the window can still be kept', async () => {
+    const { service, stripe, stripeState } = setup();
+    await service.syncSubscription('sub_1');
+    stripeState.sub = { ...stripeState.sub, cancel_at_period_end: true };
+    await service.setCancelled('org-1', false);
+    expect(stripe.subscriptions.update).toHaveBeenCalledWith('sub_1', {
+      cancel_at_period_end: false,
+    });
+  });
+
+  it('cancelled at Stripe before the window end keeps the window to its date, and can subscribe again', async () => {
     process.env.PAYWALL_ENFORCED = 'true';
-    const { service, stripeState, org, until } = setup();
+    const { service, stripe, stripeState, org, until } = setup();
     await service.syncSubscription('sub_1');
     stripeState.sub = {
       ...stripeState.sub,
@@ -618,11 +671,21 @@ describe('free window subscription', () => {
     };
     await service.syncSubscription('sub_1');
     expect(org.subscription).toMatchObject({ provider: 'stripe', cancelAt: until });
-    expect(await service.plan('org-1')).toMatchObject({
+    const state = await service.plan('org-1');
+    expect(state).toMatchObject({
       state: 'card_needed',
       blocked: true,
       windowSubscribed: false,
+      endsAt: until.toISOString(),
+      firstChargeAt: until.toISOString(),
     });
+    await service.createCheckout({
+      organizationId: 'org-1',
+      interval: 'month',
+      returnUrl: 'https://studio.test/trial-ended',
+    });
+    const params = (stripe.checkout.sessions.create as jest.Mock).mock.calls[0][0];
+    expect(params.subscription_data.trial_end).toBe(sec(until.getTime()));
   });
 
   it('a declined card at the window end blocks at once', async () => {
@@ -654,6 +717,20 @@ describe('free window subscription', () => {
     expect(org.subscription).toEqual(before);
     expect(await service.plan('org-1')).toMatchObject({
       state: 'window',
+      refused: 'card_in_use',
+      windowSubscribed: false,
+    });
+  });
+
+  it('a refused card leaves a window without a card blocked', async () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    const { service, stripe, repo } = setup({ cards: { fp_a: 'org-2' } });
+    expect(await service.syncSubscription('sub_1')).toEqual({ refused: 'card_in_use' });
+    expect(stripe.subscriptions.cancel).toHaveBeenCalled();
+    expect(repo.writeSubscription).not.toHaveBeenCalled();
+    expect(await service.plan('org-1')).toMatchObject({
+      state: 'card_needed',
+      blocked: true,
       refused: 'card_in_use',
       windowSubscribed: false,
     });
@@ -706,6 +783,154 @@ describe('free window subscription', () => {
     expect(params.subscription_data.trial_period_days).toBe(7);
     expect(params.subscription_data.trial_end).toBeUndefined();
     expect(params.subscription_data.metadata.window).toBeUndefined();
+  });
+});
+
+describe('a window without a card, with the paywall on', () => {
+  const UNTIL = () => new Date(Math.floor((Date.now() + 30 * DAY) / 1000) * 1000);
+  const checkout = (service: BasePlanService) =>
+    service.createCheckout({
+      organizationId: 'org-1',
+      interval: 'year',
+      returnUrl: 'https://studio.test/trial-ended',
+    });
+
+  beforeEach(() => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    delete process.env.WINDOW_CARD_REQUIRED_FROM;
+  });
+  afterEach(() => {
+    delete process.env.WINDOW_CARD_REQUIRED_FROM;
+  });
+
+  it('is blocked, with the window Checkout on offer and no trial', async () => {
+    const until = UNTIL();
+    const { service, stripe, stripeState } = build({ row: windowRow(until) });
+    stripeState.list = [];
+    expect(await service.plan('org-1')).toMatchObject({
+      state: 'card_needed',
+      blocked: true,
+      endsAt: until.toISOString(),
+      firstChargeAt: until.toISOString(),
+      trialEligible: false,
+      windowSubscribed: false,
+      cardNeededFrom: null,
+      offer: { currency: 'GBP', monthly: 900, yearly: 5900 },
+    });
+    expect((await service.plan('org-1', { superAdmin: true })).blocked).toBe(false);
+    await checkout(service);
+    const params = (stripe.checkout.sessions.create as jest.Mock).mock.calls[0][0];
+    expect(params.subscription_data.trial_end).toBe(sec(until.getTime()));
+    expect(params.subscription_data.trial_period_days).toBeUndefined();
+    expect(params.subscription_data.metadata).toMatchObject({
+      trial: '0',
+      window: '1',
+      interval: 'year',
+      price: '5900',
+    });
+  });
+
+  it('opens as soon as the card is added, uncapped and charged nothing', async () => {
+    const until = UNTIL();
+    const { service, stripeState, org } = build({
+      row: windowRow(until),
+      baseCustomerId: 'cus_b1',
+    });
+    stripeState.sub = subscription({
+      trial_end: sec(until.getTime()),
+      metadata: { ...BASE_META, trial: '0', window: '1' },
+    });
+    expect(await service.confirmCheckout('org-1', 'cs_1')).toEqual({ found: true });
+    expect(org.subscription).toMatchObject({
+      subscriptionTier: 'BASE',
+      totalChannels: 1000000,
+      provider: 'studio-stripe-window',
+    });
+    expect(await service.plan('org-1')).toMatchObject({
+      state: 'window',
+      blocked: false,
+      windowSubscribed: true,
+      endsAt: until.toISOString(),
+    });
+  });
+
+  it('is charged at Checkout inside the last 49 hours of the window', async () => {
+    const until = new Date(Date.now() + 40 * HOUR);
+    const { service, stripe, stripeState } = build({ row: windowRow(until) });
+    stripeState.list = [];
+    expect(await service.plan('org-1')).toMatchObject({
+      state: 'card_needed',
+      blocked: true,
+      firstChargeAt: null,
+      endsAt: until.toISOString(),
+    });
+    await checkout(service);
+    const params = (stripe.checkout.sessions.create as jest.Mock).mock.calls[0][0];
+    expect(params.subscription_data.trial_end).toBeUndefined();
+    expect(params.subscription_data.trial_period_days).toBeUndefined();
+  });
+
+  it('after the window end is a workspace without a plan, offered the subscription without a trial', async () => {
+    const { service, stripe, stripeState } = build({
+      row: windowRow(new Date(Date.now() - HOUR)),
+    });
+    stripeState.list = [];
+    expect(await service.plan('org-1')).toMatchObject({
+      state: 'none',
+      blocked: true,
+      firstChargeAt: null,
+      trialEligible: false,
+    });
+    await checkout(service);
+    const params = (stripe.checkout.sessions.create as jest.Mock).mock.calls[0][0];
+    expect(params.subscription_data.trial_end).toBeUndefined();
+    expect(params.subscription_data.trial_period_days).toBeUndefined();
+  });
+
+  it('waits for WINDOW_CARD_REQUIRED_FROM when it is set to a later moment', async () => {
+    const until = UNTIL();
+    const from = new Date(Date.now() + 5 * DAY);
+    process.env.WINDOW_CARD_REQUIRED_FROM = from.toISOString();
+    const { service, stripeState } = build({ row: windowRow(until) });
+    stripeState.list = [];
+    expect(await service.plan('org-1')).toMatchObject({
+      state: 'window',
+      blocked: false,
+      endsAt: until.toISOString(),
+      cardNeededFrom: from.toISOString(),
+    });
+    process.env.WINDOW_CARD_REQUIRED_FROM = new Date(Date.now() - DAY).toISOString();
+    expect(await service.plan('org-1')).toMatchObject({
+      state: 'card_needed',
+      blocked: true,
+      cardNeededFrom: null,
+    });
+  });
+
+  it('leaves Plus, forever rows, the legacy plan and Apex open, without a card', async () => {
+    const plusWallet = {
+      plusSubscriptionId: 'sub_plus',
+      plusStatus: 'active',
+      plusPeriodEnd: new Date(Date.now() + 10 * DAY),
+      frozenAt: null,
+    };
+    const rows: Array<[string, any, any, string]> = [
+      ['window with Plus', windowRow(UNTIL()), plusWallet, 'plus'],
+      ['exempt BASE forever', { ...windowRow(UNTIL()), cancelAt: null }, null, 'included'],
+      ['legacy forever', { ...windowRow(UNTIL()), subscriptionTier: 'ULTIMATE', cancelAt: null }, null, 'included'],
+      [
+        'apex',
+        { ...windowRow(UNTIL()), subscriptionTier: 'ULTIMATE', identifier: 'apex-stripe' },
+        null,
+        'included',
+      ],
+    ];
+    for (const [, row, wallet, state] of rows) {
+      const { service, stripeState } = build({ row, wallet });
+      stripeState.list = [];
+      expect(await service.plan('org-1')).toMatchObject({ state, blocked: false });
+      await expect(checkout(service)).rejects.toBeInstanceOf(BasePlanUnavailableError);
+    }
   });
 });
 
@@ -1138,6 +1363,26 @@ describe('syncSubscription', () => {
     }
   });
 
+  it('writes over an Apex row once `legacy` is taken out of CARD_EXEMPTIONS', async () => {
+    const all = [...CARD_EXEMPTIONS];
+    CARD_EXEMPTIONS.splice(0, CARD_EXEMPTIONS.length, ...all.filter((n) => n !== 'legacy'));
+    try {
+      const { service, org } = build({
+        baseCustomerId: 'cus_b1',
+        row: {
+          ...signupRow(),
+          subscriptionTier: 'ULTIMATE',
+          identifier: 'apex-stripe',
+          cancelAt: new Date(Date.now() + DAY),
+        },
+      });
+      await service.syncSubscription('sub_1');
+      expect(org.subscription.provider).toBe('studio-stripe');
+    } finally {
+      CARD_EXEMPTIONS.splice(0, CARD_EXEMPTIONS.length, ...all);
+    }
+  });
+
   it('writes over an expired legacy row', async () => {
     const { service, org } = build({
       baseCustomerId: 'cus_b1',
@@ -1307,6 +1552,7 @@ describe('plan', () => {
       refused: null,
       windowSubscribed: false,
       firstChargeAt: null,
+      cardNeededFrom: null,
     });
   });
 

@@ -44,6 +44,7 @@ import {
 import {
   AccessOrganization,
   canUseApp,
+  cardNeededFrom,
   hasAccess,
   isActiveSubscription,
   isWindowSubscription,
@@ -237,9 +238,12 @@ export class UsersController {
   // notice. `endsAt` is the end of a trial (the row is kept open for
   // `BASE.slackHours` past it) or of a free window (the same, once its
   // subscription is set up); `windowSubscribed` says the window's card is on
-  // file and the first payment is taken at its end; `blocked` is what the
-  // access gate answers, which lets a super admin through (`superAdmin` is
-  // the flag of the user the auth middleware read from the database).
+  // file and the first payment is taken at its end; `cardNeededFrom` is when
+  // a window without a card stops opening the app, while that rule is held
+  // back to a later moment; `blocked` is what the access gate answers, which
+  // lets a super admin through (`superAdmin` is the flag of the user the auth
+  // middleware read from the database). A window waiting for its card
+  // (`card_needed`) reports its end like any window.
   // The slack is read the way BasePlanService reads it: a whole number of
   // hours, anything else is none.
   private async planStatus(org: AccessOrganization, superAdmin: boolean) {
@@ -255,11 +259,13 @@ export class UsersController {
     return {
       state,
       endsAt:
-        (state === 'trial' || state === 'window') && cancelAt
+        (state === 'trial' || state === 'window' || state === 'card_needed') &&
+        cancelAt
           ? dayjs(cancelAt).subtract(slackHours, 'hour').toISOString()
           : null,
       blocked: paywallEnabled() && !superAdmin && !canUseApp(org),
       windowSubscribed,
+      cardNeededFrom: cardNeededFrom(org)?.toISOString() || null,
     };
   }
 

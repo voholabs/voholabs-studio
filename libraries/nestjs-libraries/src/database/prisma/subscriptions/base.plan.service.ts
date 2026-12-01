@@ -15,8 +15,9 @@ import {
   BASE_PROVIDER,
   BASE_PROVIDERS,
   BASE_WINDOW_PROVIDER,
-  SCHEDULER_TIERS,
   canUseApp,
+  cardExemption,
+  cardNeededFrom,
   isActiveSubscription,
   isWindowSubscription,
   paywallEnabled,
@@ -91,7 +92,7 @@ export interface BasePlanSubscriptionState {
 export interface BasePlanState {
   state: ReturnType<typeof planStateOf>;
   blocked: boolean;
-  // The end of the trial, or of a window without a card.
+  // The end of the trial, or of a window (with or without a card).
   endsAt: string | null;
   offer: BasePlanOffer | null;
   trialEligible: boolean;
@@ -104,6 +105,10 @@ export interface BasePlanState {
   // the end of the free window. Null when it is taken at Checkout (or after
   // a trial).
   firstChargeAt: string | null;
+  // When a free window without a card stops opening the app, while the rule
+  // is held back to a later moment (WINDOW_CARD_REQUIRED_FROM). Null
+  // otherwise.
+  cardNeededFrom: string | null;
 }
 
 export interface BasePlanSyncResult {
@@ -186,12 +191,13 @@ const recordedId = (org?: PlanOrganization | null) =>
     ? org.subscription.identifier
     : null;
 
-// The end of a free window without a subscription, when it is far enough
-// ahead for a Checkout started now to wait for it: the first payment is
-// taken then. Null otherwise (the first payment is taken at Checkout).
+// The end of a free window without a subscription (open, or waiting for its
+// card), when it is far enough ahead for a Checkout started now to wait for
+// it: the first payment is taken then. Null otherwise (the first payment is
+// taken at Checkout).
 const windowChargeAt = (org: PlanOrganization) => {
   const end = org.subscription?.cancelAt;
-  return planStateOf(accessOf(org)) === 'window' &&
+  return ['window', 'card_needed'].includes(planStateOf(accessOf(org))) &&
     !recordedId(org) &&
     end &&
     end.getTime() - Date.now() >= TRIAL_END_LEAD_MS + WINDOW_CHECKOUT_OPEN_MS
@@ -407,6 +413,7 @@ export class BasePlanService {
         ? refusedBy(latest) || null
         : null;
     const chargeAt = terms ? windowChargeAt(org) : null;
+    const cardFrom = cardNeededFrom(access);
     return {
       state,
       blocked: paywallEnabled() && !viewer.superAdmin && !canUseApp(access),
@@ -416,7 +423,7 @@ export class BasePlanService {
             (row?.cancelAt
               ? new Date(row.cancelAt.getTime() - slack).toISOString()
               : null)
-          : state === 'window'
+          : state === 'window' || state === 'card_needed'
           ? row?.cancelAt?.toISOString() || null
           : null,
       offer: await this.offer(),
@@ -427,6 +434,7 @@ export class BasePlanService {
       refused,
       windowSubscribed,
       firstChargeAt: chargeAt ? chargeAt.toISOString() : null,
+      cardNeededFrom: cardFrom ? cardFrom.toISOString() : null,
     };
   }
 
@@ -617,15 +625,25 @@ export class BasePlanService {
   }
 
   // Ends the plan at the end of the trial or the paid span (access stays
-  // until then), or takes that back.
+  // until then), or takes that back. A free window's subscription, which
+  // has charged nothing yet, is cancelled at once instead: the plain window
+  // comes back with its date and waits for a card again.
   async setCancelled(organizationId: string, cancelled: boolean) {
-    const id = recordedId(await this.organization(organizationId));
+    const org = await this.organization(organizationId);
+    const id = recordedId(org);
     if (!id) {
       throw new BasePlanUnavailableError(noPlanMessage());
     }
     const subscription = await this.retrieve(id);
     if (!GOOD_STATUSES.includes(subscription.status)) {
       throw new BasePlanUnavailableError(noPlanMessage());
+    }
+    if (cancelled && isWindowSubscription(accessOf(org))) {
+      await this._billing.stripe.subscriptions.cancel(id, {
+        cancellation_details: { comment: 'window_cancelled' },
+      });
+      await this.syncSubscription(id);
+      return;
     }
     await this._billing.stripe.subscriptions.update(id, {
       cancel_at_period_end: cancelled,
@@ -808,9 +826,10 @@ export class BasePlanService {
   // - canceled, window, never charged -> the plain free window again, until
   //                        its end
   // (each end plus the slack hours, except the plain window's). Nothing is
-  // written over an active row of the legacy plan or one without an end (a
-  // whitelist, Apex, an exemption), nor over another base subscription still
-  // on. A subscription not on record
+  // written over a row that lets the workspace in without a card
+  // (`cardExemption`: an active row of the legacy plan or one without an
+  // end, i.e. a whitelist, Apex, an exemption), nor over another base
+  // subscription still on. A subscription not on record
   // yet is recorded only in good standing, after the card rule; one on record
   // goes through the card rule while it is open (in good standing or unpaid).
   private async record(
@@ -834,11 +853,7 @@ export class BasePlanService {
     const onRecord = recordedId(org) === subscription.id;
     const good = GOOD_STATUSES.includes(subscription.status);
 
-    if (
-      row &&
-      isActiveSubscription(row) &&
-      (!SCHEDULER_TIERS.includes(row.subscriptionTier) || !row.cancelAt)
-    ) {
+    if (row && cardExemption({ subscription: row })) {
       const message = `Base subscription ${subscription.id} of ${org.id} was not recorded: the workspace has a plan that includes it.`;
       if (good) {
         // Stripe keeps charging for it: a person cancels or refunds it.

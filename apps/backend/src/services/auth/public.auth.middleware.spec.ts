@@ -103,6 +103,20 @@ describe('PublicAuthMiddleware paywall', () => {
       expect(res.status).toHaveBeenCalledWith(402);
     });
 
+    it('answers a window without a card with 402, and one with its card goes through', async () => {
+      const window = { subscriptionTier: 'BASE', provider: 'stripe', cancelAt: future };
+      for (const auth of ['key', 'pos_token']) {
+        const blocked = await run(auth, { id: 'o', subscription: window });
+        expect(blocked.next).not.toHaveBeenCalled();
+        expect(blocked.res.status).toHaveBeenCalledWith(402);
+        const open = await run(auth, {
+          id: 'o',
+          subscription: { ...window, provider: 'studio-stripe-window' },
+        });
+        expect(open.next).toHaveBeenCalled();
+      }
+    });
+
     it('lets through an active row, no row and Plus', async () => {
       for (const org of [
         { id: 'o', subscription: { ...expired, cancelAt: null as Date | null } },

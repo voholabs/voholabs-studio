@@ -24,6 +24,7 @@ describe('mcpPaymentRequired', () => {
     delete process.env.PAYWALL_ENFORCED;
     delete process.env.STRIPE_PUBLISHABLE_KEY;
     delete process.env.STRIPE_SECRET_KEY;
+    delete process.env.WINDOW_CARD_REQUIRED_FROM;
   });
   afterEach(() => {
     process.env = OLD_ENV;
@@ -54,11 +55,31 @@ describe('mcpPaymentRequired', () => {
     });
   });
 
+  it('answers a window without a card with 402 once the paywall is on', () => {
+    const window = { subscriptionTier: 'BASE', provider: 'stripe', cancelAt: future };
+    expect(answer({ id: 'o', subscription: window }).answered).toBe(false);
+    process.env.PAYWALL_ENFORCED = 'true';
+    const { answered, res } = answer({ id: 'o', subscription: window });
+    expect(answered).toBe(true);
+    expect(res.status).toHaveBeenCalledWith(402);
+    process.env.WINDOW_CARD_REQUIRED_FROM = future.toISOString();
+    expect(answer({ id: 'o', subscription: window }).answered).toBe(false);
+  });
+
   it('lets an active row, no row and Plus through with the paywall on', () => {
     process.env.PAYWALL_ENFORCED = 'true';
     for (const org of [
       { id: 'o', subscription: { ...expired, cancelAt: null } },
-      { id: 'o', subscription: { subscriptionTier: 'BASE', cancelAt: future } },
+      { id: 'o', subscription: { subscriptionTier: 'BASE', cancelAt: null } },
+      {
+        id: 'o',
+        subscription: {
+          subscriptionTier: 'BASE',
+          provider: 'studio-stripe-window',
+          cancelAt: future,
+        },
+      },
+      { id: 'o', subscription: { subscriptionTier: 'BASE', cancelAt: future }, wallet: plus },
       { id: 'o', subscription: null },
       { id: 'o', subscription: expired, wallet: plus },
     ]) {

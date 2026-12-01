@@ -265,6 +265,7 @@ describe('AuthMiddleware paywall', () => {
     delete process.env.PAYWALL_ENFORCED;
     delete process.env.STRIPE_PUBLISHABLE_KEY;
     delete process.env.STRIPE_SECRET_KEY;
+    delete process.env.WINDOW_CARD_REQUIRED_FROM;
   });
   afterEach(() => {
     process.env = OLD_ENV;
@@ -280,6 +281,12 @@ describe('AuthMiddleware paywall', () => {
     foreverBase: { subscriptionTier: 'BASE', cancelAt: null },
     apex: { subscriptionTier: 'ULTIMATE', identifier: 'apex-stripe', cancelAt: future },
     window: { subscriptionTier: 'BASE', cancelAt: future },
+    windowCard: {
+      subscriptionTier: 'BASE',
+      provider: 'studio-stripe-window',
+      identifier: 'sub_w',
+      cancelAt: future,
+    },
     trial: { subscriptionTier: 'TRIAL', provider: 'studio-stripe', cancelAt: future },
     paid: { subscriptionTier: 'BASE', provider: 'studio-stripe', cancelAt: future },
   };
@@ -402,7 +409,7 @@ describe('AuthMiddleware paywall', () => {
         shapes.forever,
         shapes.foreverBase,
         shapes.apex,
-        shapes.window,
+        shapes.windowCard,
         shapes.trial,
         shapes.paid,
         null,
@@ -415,8 +422,30 @@ describe('AuthMiddleware paywall', () => {
       }
     });
 
+    it('answers a window without a card with the plan page, and leaves it the way to add one', async () => {
+      const { next, error } = await attempt('/posts', [org('o', shapes.window)]);
+      expect(next).not.toHaveBeenCalled();
+      expect(error?.getStatus?.()).toBe(402);
+      expect(error.getResponse()).toEqual({ section: 'trial', action: 'read' });
+      for (const path of ['/user/self', '/base-plan', '/base-plan/checkout']) {
+        const open = await attempt(path, [org('o', shapes.window)]);
+        expect({ path, error: open.error }).toEqual({ path, error: undefined });
+      }
+    });
+
+    it('lets a window without a card through until a later WINDOW_CARD_REQUIRED_FROM', async () => {
+      process.env.WINDOW_CARD_REQUIRED_FROM = future.toISOString();
+      const { next, error } = await attempt('/posts', [org('o', shapes.window)]);
+      expect(error).toBeUndefined();
+      expect(next).toHaveBeenCalled();
+    });
+
     it('lets Plus through on any row', async () => {
-      for (const subscription of [shapes.trialNotStarted, shapes.expired]) {
+      for (const subscription of [
+        shapes.trialNotStarted,
+        shapes.expired,
+        shapes.window,
+      ]) {
         const { next, error } = await attempt('/posts', [
           org('o', subscription, plus),
         ]);
@@ -469,8 +498,8 @@ describe('AuthMiddleware paywall', () => {
 
     it('lands a member in a workspace that can use the app', async () => {
       const { req, next } = await attempt('/posts', [
-        org('own', shapes.trialNotStarted),
-        org('team', shapes.window),
+        org('own', shapes.window),
+        org('team', shapes.windowCard),
       ]);
       expect(req.org.id).toBe('team');
       expect(next).toHaveBeenCalled();
@@ -479,7 +508,7 @@ describe('AuthMiddleware paywall', () => {
     it('still opens the workspace the person picked, and blocks it if it has no plan', async () => {
       const { req, error } = await attempt(
         '/posts',
-        [org('team', shapes.window), org('own', shapes.trialNotStarted)],
+        [org('team', shapes.windowCard), org('own', shapes.trialNotStarted)],
         { showorg: 'own' }
       );
       expect(req.org.id).toBe('own');

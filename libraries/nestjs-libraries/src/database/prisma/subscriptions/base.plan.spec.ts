@@ -607,9 +607,9 @@ describe('free window subscription', () => {
     expect(stripe.refunds.create).not.toHaveBeenCalled();
   });
 
-  it('cancelled at once before the window end keeps the window to its date, and can subscribe again', async () => {
+  it('cancelled at once before the window end keeps the window to its date, waiting for a card', async () => {
     process.env.PAYWALL_ENFORCED = 'true';
-    const { service, stripe, stripeState, org, until } = setup();
+    const { service, stripeState, org, until } = setup();
     await service.syncSubscription('sub_1');
     stripeState.sub = {
       ...stripeState.sub,
@@ -618,21 +618,11 @@ describe('free window subscription', () => {
     };
     await service.syncSubscription('sub_1');
     expect(org.subscription).toMatchObject({ provider: 'stripe', cancelAt: until });
-    const state = await service.plan('org-1');
-    expect(state).toMatchObject({
-      state: 'window',
-      blocked: false,
+    expect(await service.plan('org-1')).toMatchObject({
+      state: 'card_needed',
+      blocked: true,
       windowSubscribed: false,
-      endsAt: until.toISOString(),
-      firstChargeAt: until.toISOString(),
     });
-    await service.createCheckout({
-      organizationId: 'org-1',
-      interval: 'month',
-      returnUrl: 'https://studio.test/trial-ended',
-    });
-    const params = (stripe.checkout.sessions.create as jest.Mock).mock.calls[0][0];
-    expect(params.subscription_data.trial_end).toBe(sec(until.getTime()));
   });
 
   it('a declined card at the window end blocks at once', async () => {

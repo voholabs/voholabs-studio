@@ -34,7 +34,8 @@ import type { Wallet } from '@prisma/client';
  *
  * - `canUseApp` -> may the workspace use the product at all (app, public API,
  *                  MCP, publishing): an active row, or Plus active on the
- *                  wallet. Only enforced when `paywallEnabled()`.
+ *                  wallet, and a card on file unless `cardExemption` lets it
+ *                  through. Only enforced when `paywallEnabled()`.
  * - `hasAccess` -> does it have the legacy paid plan (AI without the wallet).
  *                  Read from the row only, never from Plus.
  */
@@ -53,6 +54,19 @@ export const billingEnabled = () =>
 // Whether a workspace that cannot use the app is turned away. Read from the
 // environment so it needs no database, and unsetting it is the kill switch.
 export const paywallEnabled = () => process.env.PAYWALL_ENFORCED === 'true';
+
+// From when a workspace open by its row needs a card on file (`needsCard`).
+// Unset, or not a date: from the moment the paywall is on. Set to a later
+// moment, it holds the rule back until then. Read from the environment, like
+// the paywall itself, because the access gate is synchronous.
+export const windowCardRequiredFrom = () => {
+  const value = process.env.WINDOW_CARD_REQUIRED_FROM;
+  if (!value) {
+    return null;
+  }
+  const date = dayjs(value);
+  return date.isValid() ? date.toDate() : null;
+};
 
 // Tiers that are the scheduler only, never the legacy paid plan.
 export const SCHEDULER_TIERS = ['TRIAL', 'BASE'];
@@ -187,11 +201,86 @@ export const isActiveSubscription = (
 const rowIsActive = (org?: AccessOrganization | null) =>
   org?.subscription ? isActiveSubscription(org.subscription) : !billingEnabled();
 
+// What lets a workspace use the app without a card on file:
+// - rowless -> no subscription row at all
+// - noEnd   -> an active row without an end (whitelisted forever, the legacy
+//              plan or an exempt BASE row)
+// - legacy  -> an active row of the legacy plan (a time limited whitelist,
+//              Apex through `apex-stripe`)
+// - plus    -> Plus active on the wallet
+export type CardExemption = 'rowless' | 'noEnd' | 'legacy' | 'plus';
+
+const cardExemptionApplies: Record<
+  CardExemption,
+  (org?: AccessOrganization | null) => boolean
+> = {
+  rowless: (org) => !org?.subscription,
+  noEnd: (org) =>
+    isActiveSubscription(org?.subscription) && !org?.subscription?.cancelAt,
+  legacy: (org) =>
+    isActiveSubscription(org?.subscription) &&
+    !SCHEDULER_TIERS.includes(org?.subscription?.subscriptionTier || ''),
+  plus: (org) => plusActiveOn(org),
+};
+
+// The exemptions that count. Taking a name out of this list makes those
+// workspaces add a card like everyone else (the paywall offers them the
+// base plan's Checkout).
+export const CARD_EXEMPTIONS: CardExemption[] = [
+  'rowless',
+  'noEnd',
+  'legacy',
+  'plus',
+];
+
+// The first exemption of `CARD_EXEMPTIONS` that applies to the workspace, or
+// null when it needs a card on file to use the app.
+export const cardExemption = (
+  org?: AccessOrganization | null
+): CardExemption | null =>
+  CARD_EXEMPTIONS.find((name) => cardExemptionApplies[name](org)) || null;
+
+// A card is on file: the row is driven by a base plan subscription that is in
+// good standing (a trial, the paid plan, or a free window's subscription).
+const cardOnFile = (org?: AccessOrganization | null) =>
+  isActiveSubscription(org?.subscription) &&
+  BASE_PROVIDERS.includes(org?.subscription?.provider || '');
+
+// A workspace that is open by its row (a free window, typically) or by Plus,
+// but may not use the app until a card is on file: the paywall is on, the
+// rule has started (`windowCardRequiredFrom`), and no exemption counts.
+export const needsCard = (org?: AccessOrganization | null, now = new Date()) => {
+  if (!paywallEnabled()) {
+    return false;
+  }
+  const from = windowCardRequiredFrom();
+  return (
+    (!from || from.getTime() <= now.getTime()) &&
+    (plusActiveOn(org) || rowIsActive(org)) &&
+    !cardOnFile(org) &&
+    !cardExemption(org)
+  );
+};
+
+// When a workspace that is open without a card will need one, if the rule is
+// held back to a later moment (`windowCardRequiredFrom`) and the workspace
+// would need it then. Null otherwise.
+export const cardNeededFrom = (
+  org?: AccessOrganization | null,
+  now = new Date()
+) => {
+  const from = windowCardRequiredFrom();
+  return from && from.getTime() > now.getTime() && needsCard(org, from)
+    ? from
+    : null;
+};
+
 // The product itself: the app, the public API, the MCP and publishing. Opened
-// by an active row or by Plus active on the wallet. A workspace without it sees
-// the paywall, once `paywallEnabled()`.
+// by an active row or by Plus active on the wallet, with a card on file unless
+// `cardExemption` lets it through. A workspace without it sees the paywall,
+// once `paywallEnabled()`.
 export const canUseApp = (org?: AccessOrganization | null) =>
-  plusActiveOn(org) || rowIsActive(org);
+  (plusActiveOn(org) || rowIsActive(org)) && !needsCard(org);
 
 // The legacy paid plan (AI and the brief without the wallet), not the product
 // itself: a workspace without it keeps scheduling. TRIAL and BASE rows are the
@@ -212,21 +301,30 @@ export type PlanState =
   | 'plus'
   | 'trial'
   | 'paid'
+  | 'card_needed'
   | 'window'
   | 'none';
 
 // What the workspace is on, as the plan page and settings show it, tested in
 // this order:
-// - included -> the legacy plan (whitelist, Apex), a BASE row without an end,
-//               or no row where that means everything
-// - plus     -> Plus is active on the wallet
-// - trial    -> a Stripe trial of the base plan
-// - paid     -> the base plan, paid through Stripe
-// - window   -> the base plan for a set time, free (with a card on file for
-//               the plan that follows when `isWindowSubscription`)
-// - none     -> nothing active: the paywall
+// - card_needed -> open by its row or Plus, but blocked until a card is on
+//                  file (`needsCard`): a free window without its
+//                  subscription, typically. Never one `cardExemption` lets
+//                  through, so with every exemption in place it only takes
+//                  rows that would otherwise read as a window.
+// - included    -> the legacy plan (whitelist, Apex), a BASE row without an
+//                  end, or no row where that means everything
+// - plus        -> Plus is active on the wallet
+// - trial       -> a Stripe trial of the base plan
+// - paid        -> the base plan, paid through Stripe
+// - window      -> the base plan for a set time, free (with a card on file
+//                  for the plan that follows when `isWindowSubscription`)
+// - none        -> nothing active: the paywall
 export const planStateOf = (org?: AccessOrganization | null): PlanState => {
   const subscription = org?.subscription;
+  if (needsCard(org)) {
+    return 'card_needed';
+  }
   if (
     hasAccess(org) ||
     (isActiveSubscription(subscription) &&

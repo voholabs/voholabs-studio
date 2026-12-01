@@ -210,13 +210,21 @@ describe('organizationCanPublish', () => {
     ['an expired row with Plus active', { subscription: row({ cancelAt: past() }), wallet: plus() }, true],
     ['a forever whitelist', PAID, true],
     ['an exempt BASE row', { subscription: row({ subscriptionTier: 'BASE', cancelAt: null }) }, true],
-    ['a BASE window', { subscription: row({ subscriptionTier: 'BASE' }) }, true],
+    ['a BASE window with its card', { subscription: row({ subscriptionTier: 'BASE', provider: 'studio-stripe-window' }) }, true],
+    ['a BASE window without a card', { subscription: row({ subscriptionTier: 'BASE', provider: 'stripe' }) }, false],
+    ['a BASE window without a card, with Plus', { subscription: row({ subscriptionTier: 'BASE', provider: 'stripe' }), wallet: plus() }, true],
     ['an active apex-stripe row', { subscription: row({ subscriptionTier: 'ULTIMATE', identifier: 'apex-stripe' }) }, true],
     ['a running trial', { subscription: row() }, true],
   ])('with the paywall on, %s -> %s', async (_name, planState, expected) => {
     process.env.PAYWALL_ENFORCED = 'true';
     const { service } = setup(planState);
     await expect(service.organizationCanPublish('org')).resolves.toBe(expected);
+  });
+
+  it('with the paywall off, a BASE window without a card publishes as today', async () => {
+    delete process.env.PAYWALL_ENFORCED;
+    const { service } = setup({ subscription: row({ subscriptionTier: 'BASE', provider: 'stripe' }) });
+    await expect(service.organizationCanPublish('org')).resolves.toBe(true);
   });
 
   it('with the paywall on, a workspace without a row publishes as today', async () => {

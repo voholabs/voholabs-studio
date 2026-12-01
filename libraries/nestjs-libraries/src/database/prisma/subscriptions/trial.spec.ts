@@ -4,12 +4,17 @@ import {
   AccessSubscription,
   BASE_PROVIDER,
   BASE_WINDOW_PROVIDER,
+  CARD_EXEMPTIONS,
+  CardExemption,
   canUseApp,
+  cardExemption,
+  cardNeededFrom,
   hasAccess,
   isActiveSubscription,
   isPaywallOpenPath,
   isTrialSubscription,
   isWindowSubscription,
+  needsCard,
   paywallEnabled,
   paywallMessage,
   planEndedPostMessage,
@@ -19,6 +24,7 @@ import {
   trialEndsAt,
   trialMaxChannels,
   trialPostsPerMonth,
+  windowCardRequiredFrom,
 } from './trial';
 import { pricing } from './pricing';
 
@@ -43,6 +49,7 @@ const ENV_KEYS = [
   'TRIAL_MAX_CHANNELS',
   'TRIAL_POSTS_PER_MONTH',
   'FRONTEND_URL',
+  'WINDOW_CARD_REQUIRED_FROM',
 ];
 const savedEnv: Record<string, string | undefined> = {};
 
@@ -382,5 +389,169 @@ describe('paywall paths and messages', () => {
     expect(planEndedPostMessage()).toBe(
       'Failed to post: this workspace has no active plan.'
     );
+  });
+});
+
+describe('a card on file for a workspace open by its row', () => {
+  // Every row shape, what it reads as and whether it opens the app with the
+  // paywall on and the card rule in force. `open` is the answer before the
+  // card rule; `needs` is whether the card rule closes it.
+  const window = () => row({ subscriptionTier: 'BASE', cancelAt: future() });
+  const shapes: Array<{
+    name: string;
+    org: AccessOrganization | undefined;
+    exemption: CardExemption | null;
+    state: string;
+    open: boolean;
+    needs: boolean;
+  }> = [
+    { name: 'window without a card', org: { subscription: window() }, exemption: null, state: 'window', open: true, needs: true },
+    {
+      name: 'window with its card',
+      org: { subscription: row({ subscriptionTier: 'BASE', provider: BASE_WINDOW_PROVIDER, identifier: 'sub_1', cancelAt: future() }) },
+      exemption: null,
+      state: 'window',
+      open: true,
+      needs: false,
+    },
+    { name: 'window with Plus', org: { subscription: window(), wallet: plus() }, exemption: 'plus', state: 'plus', open: true, needs: false },
+    { name: 'window over', org: { subscription: row({ subscriptionTier: 'BASE', cancelAt: past() }) }, exemption: null, state: 'none', open: false, needs: false },
+    { name: 'no row', org: undefined, exemption: 'rowless', state: 'included', open: true, needs: false },
+    { name: 'legacy forever', org: { subscription: row({ cancelAt: null }) }, exemption: 'noEnd', state: 'included', open: true, needs: false },
+    { name: 'exempt BASE forever', org: { subscription: row({ subscriptionTier: 'BASE', cancelAt: null }) }, exemption: 'noEnd', state: 'included', open: true, needs: false },
+    { name: 'legacy until a date', org: { subscription: row({ cancelAt: future() }) }, exemption: 'legacy', state: 'included', open: true, needs: false },
+    { name: 'apex active', org: { subscription: row({ identifier: 'apex-stripe', cancelAt: future() }) }, exemption: 'legacy', state: 'included', open: true, needs: false },
+    { name: 'apex expired', org: { subscription: row({ identifier: 'apex-stripe', cancelAt: past() }) }, exemption: null, state: 'none', open: false, needs: false },
+    { name: 'legacy expired', org: { subscription: row({ cancelAt: past() }) }, exemption: null, state: 'none', open: false, needs: false },
+    { name: 'signup before Checkout', org: { subscription: row({ subscriptionTier: 'TRIAL', cancelAt: past() }) }, exemption: null, state: 'none', open: false, needs: false },
+    {
+      name: 'trial running',
+      org: { subscription: row({ subscriptionTier: 'TRIAL', provider: BASE_PROVIDER, cancelAt: future() }) },
+      exemption: null,
+      state: 'trial',
+      open: true,
+      needs: false,
+    },
+    {
+      name: 'paid',
+      org: { subscription: row({ subscriptionTier: 'BASE', provider: BASE_PROVIDER, cancelAt: future() }) },
+      exemption: null,
+      state: 'paid',
+      open: true,
+      needs: false,
+    },
+    {
+      name: 'payment failed',
+      org: { subscription: row({ subscriptionTier: 'BASE', provider: BASE_PROVIDER, cancelAt: past() }) },
+      exemption: null,
+      state: 'none',
+      open: false,
+      needs: false,
+    },
+    { name: 'soft-deleted row', org: { subscription: row({ cancelAt: null, deletedAt: past() }) }, exemption: null, state: 'none', open: false, needs: false },
+  ];
+
+  it('names the exemption of each row shape', () => {
+    for (const shape of shapes) {
+      expect([shape.name, cardExemption(shape.org)]).toEqual([shape.name, shape.exemption]);
+    }
+  });
+
+  it('changes nothing for anybody with the paywall off, whatever the date', () => {
+    for (const from of [undefined, past().toISOString(), future().toISOString()]) {
+      if (from) {
+        process.env.WINDOW_CARD_REQUIRED_FROM = from;
+      }
+      for (const shape of shapes) {
+        expect([shape.name, canUseApp(shape.org)]).toEqual([shape.name, shape.open]);
+        expect([shape.name, planStateOf(shape.org)]).toEqual([shape.name, shape.state]);
+        expect(needsCard(shape.org)).toBe(false);
+        expect(cardNeededFrom(shape.org)).toBeNull();
+      }
+    }
+  });
+
+  it('closes only a window without a card once the paywall is on', () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    for (const from of [undefined, past().toISOString(), 'not a date']) {
+      if (from) {
+        process.env.WINDOW_CARD_REQUIRED_FROM = from;
+      }
+      for (const shape of shapes) {
+        expect([shape.name, needsCard(shape.org)]).toEqual([shape.name, shape.needs]);
+        expect([shape.name, canUseApp(shape.org)]).toEqual([shape.name, shape.open && !shape.needs]);
+        expect([shape.name, planStateOf(shape.org)]).toEqual([
+          shape.name,
+          shape.needs ? 'card_needed' : shape.state,
+        ]);
+        // The legacy plan and the trial are read from the row as before.
+        expect(hasAccess(shape.org)).toBe(
+          ['legacy forever', 'legacy until a date', 'apex active', 'no row'].includes(shape.name)
+        );
+      }
+    }
+  });
+
+  it('waits for a later WINDOW_CARD_REQUIRED_FROM, and says when', () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    const from = future();
+    process.env.WINDOW_CARD_REQUIRED_FROM = from.toISOString();
+    for (const shape of shapes) {
+      expect([shape.name, canUseApp(shape.org)]).toEqual([shape.name, shape.open]);
+      expect([shape.name, planStateOf(shape.org)]).toEqual([shape.name, shape.state]);
+      expect([shape.name, cardNeededFrom(shape.org)]).toEqual([
+        shape.name,
+        shape.needs ? from : null,
+      ]);
+      // From that moment on it is needed.
+      expect(needsCard(shape.org, dayjs(from).add(1, 'minute').toDate())).toBe(shape.needs);
+    }
+  });
+
+  it('reads the date only when it is one', () => {
+    expect(windowCardRequiredFrom()).toBeNull();
+    process.env.WINDOW_CARD_REQUIRED_FROM = 'soon';
+    expect(windowCardRequiredFrom()).toBeNull();
+    process.env.WINDOW_CARD_REQUIRED_FROM = '2027-01-01T00:00:00Z';
+    expect(windowCardRequiredFrom()).toEqual(new Date('2027-01-01T00:00:00Z'));
+  });
+
+  it('closes a group as soon as its name leaves CARD_EXEMPTIONS', () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    const all = [...CARD_EXEMPTIONS];
+    try {
+      for (const name of all) {
+        CARD_EXEMPTIONS.splice(0, CARD_EXEMPTIONS.length, ...all.filter((n) => n !== name));
+        // A workspace another exemption still covers stays open (a legacy
+        // row without an end is both `noEnd` and `legacy`); the rest close.
+        const group = shapes.filter((s) => s.exemption === name);
+        const closed = group.filter((s) => !cardExemption(s.org));
+        expect(closed.length).toBeGreaterThan(0);
+        for (const shape of group) {
+          const covered = !!cardExemption(shape.org);
+          expect([shape.name, planStateOf(shape.org)]).toEqual([
+            shape.name,
+            covered ? shape.state : 'card_needed',
+          ]);
+          expect(canUseApp(shape.org)).toBe(covered);
+        }
+        // Everybody else reads as before.
+        for (const shape of shapes.filter((s) => s.exemption !== name)) {
+          expect([shape.name, canUseApp(shape.org)]).toEqual([shape.name, shape.open && !shape.needs]);
+        }
+      }
+    } finally {
+      CARD_EXEMPTIONS.splice(0, CARD_EXEMPTIONS.length, ...all);
+    }
+  });
+
+  it('never caps a window: the row stays BASE and is no trial', () => {
+    process.env.PAYWALL_ENFORCED = 'true';
+    const org = { subscription: window() };
+    expect(planStateOf(org)).toBe('card_needed');
+    expect(isTrialSubscription(org.subscription)).toBe(false);
+    expect(trialEndsAt(org)).toBeNull();
+    expect(planOf(org.subscription)).toBe('BASE');
+    expect(isWindowSubscription(org)).toBe(false);
   });
 });

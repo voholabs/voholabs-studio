@@ -45,6 +45,16 @@ export class UsersService {
     }
   }
 
+  // `email` is an address or `@domain`, trimmed and lower-cased by the DTO.
+  async banEmail(email: string, reason?: string) {
+    const row = await this._usersRepository.banEmail(email, reason);
+    return { email: row.email, banned: true };
+  }
+
+  listBannedEmails() {
+    return this._usersRepository.listBannedEmails();
+  }
+
   getUserByEmail(email: string) {
     return this._usersRepository.getUserByEmail(email);
   }

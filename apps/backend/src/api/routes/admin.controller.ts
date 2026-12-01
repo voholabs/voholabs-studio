@@ -20,6 +20,7 @@ import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/o
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { WhitelistDto } from '@gitroom/nestjs-libraries/dtos/admin/whitelist.dto';
+import { BanEmailDto } from '@gitroom/nestjs-libraries/dtos/admin/banned.email.dto';
 import dayjs from 'dayjs';
 import { WalletService } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.service';
 import {
@@ -138,6 +139,21 @@ export class AdminController {
     }
 
     return (await this._organizationService.getOrgsByUserId(user.id))?.[0]?.id;
+  }
+
+  // Sign-up and sign-in refuse a banned address. `email` is one address or
+  // `@domain` for every address at exactly that domain. Banning again is a
+  // no-op that keeps the first reason. There is no route to lift a ban.
+  @Post('/banned-emails')
+  async banEmail(@GetUserFromRequest() user: User, @Body() body: BanEmailDto) {
+    this.assertSuperAdmin(user);
+    return this._userService.banEmail(body.email, body.reason);
+  }
+
+  @Get('/banned-emails')
+  async listBannedEmails(@GetUserFromRequest() user: User) {
+    this.assertSuperAdmin(user);
+    return this._userService.listBannedEmails();
   }
 
   @Get('/errors')

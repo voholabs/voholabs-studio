@@ -14,6 +14,11 @@ model Organization {
   description         String?
   apiKey              String?
   paymentId           String?
+  // The Stripe customer of the base plan (BasePlanService), on the wallet's
+  // Stripe account and apart from the wallet's own customer. Only the base
+  // plan reads it. Indexed, not unique: the repository only writes it while it
+  // is empty, so each customer belongs to one workspace.
+  baseCustomerId      String?
   streakSince         DateTime?
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
@@ -81,6 +86,7 @@ model Organization {
   @@index([agentFirstConnectedAt])
   @@index([agentLastSeenAt])
   @@index([deletedAt])
+  @@index([baseCustomerId])
 }
 
 model Tags {
@@ -433,6 +439,18 @@ model Subscription {
 
   @@index([organizationId])
   @@index([deletedAt])
+}
+
+// A card that pays for a workspace's base plan, by Stripe's card fingerprint.
+// One card pays for one workspace. No foreign key to Organization, so the claim
+// stays after the workspace is deleted.
+model SubscriptionCard {
+  id             String   @id @default(uuid())
+  fingerprint    String   @unique
+  organizationId String
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId])
 }
 
 model Customer {
@@ -991,6 +1009,8 @@ enum SubscriptionTier {
   PRO
   TEAM
   ULTIMATE
+  TRIAL
+  BASE
 }
 
 enum Period {

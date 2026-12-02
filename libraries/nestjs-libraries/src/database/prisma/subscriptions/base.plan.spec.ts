@@ -350,6 +350,23 @@ describe('createCheckout', () => {
     expect(params.wallet_options).toBeUndefined();
   });
 
+  it('lets a promotion code be entered on the monthly and the yearly plan', async () => {
+    const monthly = build();
+    monthly.stripeState.list = [];
+    await checkout(monthly.service, 'month');
+    expect(
+      (monthly.stripe.checkout.sessions.create as jest.Mock).mock.calls[0][0]
+        .allow_promotion_codes
+    ).toBe(true);
+    const yearly = build();
+    yearly.stripeState.list = [];
+    await checkout(yearly.service, 'year');
+    expect(
+      (yearly.stripe.checkout.sessions.create as jest.Mock).mock.calls[0][0]
+        .allow_promotion_codes
+    ).toBe(true);
+  });
+
   it('gives no trial to an existing workspace (a window row): the first payment waits for the window end', async () => {
     const until = new Date(Date.now() + 30 * DAY);
     const { service, stripe, stripeState } = build({ row: windowRow(until) });

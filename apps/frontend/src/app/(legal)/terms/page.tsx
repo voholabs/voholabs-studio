@@ -10,7 +10,7 @@ import {
 export const metadata: Metadata = {
   title: 'Voholabs Studio Terms of Service',
   description:
-    'The terms governing use of Voholabs Studio, the community hosted social media scheduling tool. A paid subscription with a 7-day free trial, provided as is, for business use.',
+    'The terms governing use of Voholabs Studio, the community hosted social media scheduling tool. A paid subscription with a 14-day free trial, provided as is, for business use.',
   alternates: { canonical: '/terms' },
 };
 
@@ -61,7 +61,7 @@ export default function TermsPage() {
         items={[
           <>
             Studio is a paid subscription, billed monthly or yearly until you
-            cancel. A new workspace starts with a 7-day free trial, which needs
+            cancel. A new workspace starts with a 14-day free trial, which needs
             a card. Cancel before the trial ends and nothing is charged.
             Accounts opened before the Studio plan can use Studio without paying
             until 1 January 2027. No card is needed before that date.
@@ -201,9 +201,9 @@ export default function TermsPage() {
               through Stripe.
             </>,
             <>
-              <strong>Free trial.</strong> A new workspace starts with a 7-day
+              <strong>Free trial.</strong> A new workspace starts with a 14-day
               free trial of the Studio plan. A card is needed to start it. If
-              you cancel during the 7 days, nothing is charged, and the
+              you cancel during the 14 days, nothing is charged, and the
               workspace can be used until the end of the trial. If you do not
               cancel, the subscription starts when the trial ends and the first
               payment is taken then. During the trial a workspace can connect at
@@ -272,7 +272,7 @@ export default function TermsPage() {
               nothing is charged and the workspace can still be used without
               paying until that date. From 1 January 2027 these workspaces need
               an active subscription like any other workspace. They do not get
-              the 7-day free trial.
+              the 14-day free trial.
             </>,
             <>
               <strong>Price changes.</strong> We may change the price of the

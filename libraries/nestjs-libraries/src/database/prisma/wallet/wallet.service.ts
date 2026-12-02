@@ -9,6 +9,9 @@ import {
 import {
   FreeAllowance,
   InsufficientCreditsError,
+  isPlanUse,
+  PlanAllowance,
+  planHasRoom,
   WalletRepository,
 } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.repository';
 import {
@@ -18,6 +21,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.x';
 import {
   hasAccess,
+  isPaidBasePlan,
   paidOnlyChannelMessage,
   PLUS_ACTIVE_STATUSES,
   plusIsActive,
@@ -94,7 +98,34 @@ export const BASE = {
   // Optional: a Stripe payment method configuration for the base Checkout
   // (card on, wallets and Link off). Unset, Checkout asks for cards only.
   paymentMethodConfiguration: 'base_payment_method_configuration',
+  // Posts the paid plan includes each month on every channel charged per
+  // post, and how many of them may carry a link (WalletService.postAllowance).
+  // Unset: BASE_INCLUDED_POSTS.
+  includedPosts: 'base_included_posts',
+  includedLinkPosts: 'base_included_link_posts',
 } as const;
+
+// The paid plan's included posts a month when their settings are unset.
+export const BASE_INCLUDED_POSTS = { posts: 100, linkPosts: 10 };
+
+// The posts the paid plan includes for this workspace this month: `posts` on
+// each of `providers`, `linkPosts` of them with a link, counted from `since`.
+// `unlocked` lists the providers the wallet pays for past the allowance.
+export interface PostAllowance {
+  providers: string[];
+  posts: number;
+  linkPosts: number;
+  since: Date;
+  unlocked: string[];
+}
+
+// What a workspace's included posts have used this month, per provider.
+export interface PostAllowanceUsage {
+  provider: string;
+  name: string;
+  posts: { used: number; limit: number };
+  links: { used: number; limit: number };
+}
 
 // Statuses of a subscription whose payment failed and that Stripe is still
 // trying to collect: Plus is off, and fixing the card brings it back.
@@ -304,6 +335,24 @@ const numberList = (value?: string) =>
     .filter((v) => v !== '' && !isNaN(Number(v)))
     .map(Number);
 
+// The actions a post to a provider is charged as: they share the paid plan's
+// included posts, and the link one also counts against its link limit.
+const postKeysOf = (provider: string) => ({
+  keys: [`${provider}.post`, `${provider}.post_link`, `${provider}.repost`],
+  linkKeys: [`${provider}.post_link`],
+});
+
+// A whole-number setting of at least 0, or the fallback.
+const countSetting = (value: string | undefined, fallback: number) => {
+  const n = Number(value);
+  return value !== undefined &&
+    value.trim() !== '' &&
+    Number.isInteger(n) &&
+    n >= 0
+    ? n
+    : fallback;
+};
+
 const startOfUtcMonth = (at = new Date()) =>
   new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1));
 
@@ -323,6 +372,8 @@ export const receiptUrlOf = (entry: Pick<WalletEntry, 'meta'>) => {
 export interface EstimateItem {
   actionKey: string;
   price: number;
+  // One of the posts the paid plan includes this month (price 0).
+  included?: boolean;
 }
 
 export interface Estimate {
@@ -909,12 +960,14 @@ export class WalletService {
     return { action, price, balance, frozen, short, locked };
   }
 
-  // Charges an action once per chargeKey (see WalletRepository.spend). Units
-  // still in the action's free allowance cost nothing (a fully free charge is
-  // a zero "Included free" entry). Throws InsufficientCreditsError when the
-  // balance does not cover it, and an Error when the action has no price, so
-  // nothing is ever given away by accident. Refund with the returned entry's
-  // idempotencyKey.
+  // Charges an action once per chargeKey (see WalletRepository.spend). A post
+  // inside the paid plan's included posts costs nothing (postAllowance), nor
+  // do units still in the action's free allowance (a fully free charge is a
+  // zero "Included free" entry). Throws InsufficientCreditsError when the
+  // balance does not cover it, PlanAllowanceUsedError past the included
+  // posts when the wallet does not pay for them, and an Error when the action
+  // has no price, so nothing is ever given away by accident. Refund with the
+  // returned entry's idempotencyKey.
   async charge(params: {
     organizationId: string;
     actionKey: string;
@@ -947,6 +1000,7 @@ export class WalletService {
       allowNegative: params.allowNegative,
       reference: params.reference,
       free: this.freeAllowance(priced.action),
+      plan: await this.planAllowance(params.organizationId, params.actionKey),
     });
   }
 
@@ -1328,6 +1382,197 @@ export class WalletService {
       .map((a) => a.provider);
   }
 
+  // How many posts the paid plan includes each month (BASE.includedPosts),
+  // and how many of them may carry a link.
+  async includedPostLimits() {
+    const settings = await this.settings();
+    return {
+      posts: countSetting(
+        settings[BASE.includedPosts],
+        BASE_INCLUDED_POSTS.posts
+      ),
+      linkPosts: countSetting(
+        settings[BASE.includedLinkPosts],
+        BASE_INCLUDED_POSTS.linkPosts
+      ),
+    };
+  }
+
+  // The one rule for the posts the paid plan includes: a workspace on the
+  // base plan paid through Stripe (isPaidBasePlan, read from its row) gets
+  // includedPostLimits() posts each UTC calendar month on every provider
+  // charged per post. Each one is a zero "Included in your plan" charge in
+  // the ledger (see PlanAllowance), so the ledger is the count. undefined for
+  // every other workspace (trial, free window, legacy plan, Plus only, none),
+  // which pays per post as before.
+  async postAllowance(
+    organizationId: string
+  ): Promise<PostAllowance | undefined> {
+    const providers = await this.postProviders();
+    if (!providers.length) {
+      return undefined;
+    }
+    const org = await this._wallet.organizationSubscription(organizationId);
+    if (!isPaidBasePlan(org?.subscription)) {
+      return undefined;
+    }
+    return {
+      providers,
+      ...(await this.includedPostLimits()),
+      since: startOfUtcMonth(),
+      unlocked: await this.unlockedKeys(organizationId),
+    };
+  }
+
+  // The allowance one charge of `actionKey` goes through, or undefined when
+  // the action is not a post the allowance covers.
+  planAllowanceFor(
+    allowance: PostAllowance | undefined,
+    actionKey: string
+  ): PlanAllowance | undefined {
+    const provider = providerOf(actionKey.split('.')[0]);
+    const { keys, linkKeys } = postKeysOf(provider);
+    if (!allowance?.providers.includes(provider) || !keys.includes(actionKey)) {
+      return undefined;
+    }
+    return {
+      keys,
+      linkKeys,
+      units: allowance.posts,
+      linkUnits: allowance.linkPosts,
+      since: allowance.since,
+      walletPays: allowance.unlocked.includes(provider),
+    };
+  }
+
+  // The allowance a charge of `actionKey` goes through for this workspace.
+  // Reads nothing for an action that is not a post.
+  async planAllowance(organizationId: string, actionKey: string) {
+    if (
+      !postKeysOf(providerOf(actionKey.split('.')[0])).keys.includes(actionKey)
+    ) {
+      return undefined;
+    }
+    return this.planAllowanceFor(
+      await this.postAllowance(organizationId),
+      actionKey
+    );
+  }
+
+  // Whether the paid plan includes posts to this provider for this workspace,
+  // so it may post there without Plus while the month's posts last.
+  async includesPosts(organizationId: string, identifier: string) {
+    return !!(await this.postAllowance(organizationId))?.providers.includes(
+      providerOf(identifier)
+    );
+  }
+
+  // What the included posts have used this month, per provider. Empty when
+  // the workspace's plan includes none.
+  async postAllowanceUsage(
+    organizationId: string
+  ): Promise<PostAllowanceUsage[]> {
+    const allowance = await this.postAllowance(organizationId);
+    if (!allowance) {
+      return [];
+    }
+    return Promise.all(
+      allowance.providers.map(async (provider) => {
+        const plan = this.planAllowanceFor(allowance, `${provider}.post`)!;
+        const uses = await this._wallet.planUses(organizationId, plan);
+        return {
+          provider,
+          name: providerLabel(provider),
+          posts: { used: uses.length, limit: plan.units },
+          links: {
+            used: uses.filter((u) => plan.linkKeys.includes(u.actionKey || ''))
+              .length,
+            limit: plan.linkUnits,
+          },
+        };
+      })
+    );
+  }
+
+  // The providers whose posts the paid plan still includes this month.
+  async includedPostProviders(organizationId: string) {
+    return (await this.postAllowanceUsage(organizationId))
+      .filter((u) => u.posts.used < u.posts.limit)
+      .map((u) => u.provider);
+  }
+
+  // A post and its replies on one channel, each priced with the rule that
+  // charges it: inside the paid plan's included posts it is included at 0,
+  // units still in a free allowance cost 0, the rest the row's price.
+  // Channels the wallet does not charge give no items. `group` is the post
+  // being edited: the included posts it already holds are counted as free
+  // again, since saving it keeps or gives them back.
+  async postContentsPrice(
+    organizationId: string,
+    identifier: string,
+    contents: string[],
+    options: { group?: string } = {}
+  ): Promise<EstimateItem[]> {
+    const items: EstimateItem[] = [];
+    const freeLeft = new Map<string, number | null>();
+    const allowance = await this.postAllowance(organizationId);
+    let uses: { actionKey: string | null }[] | undefined;
+    for (const content of contents) {
+      const actionKey = await this.postActionKey(identifier, content);
+      const priced = await this.price(actionKey);
+      if (!priced) {
+        continue;
+      }
+      const plan = this.planAllowanceFor(allowance, actionKey);
+      if (plan) {
+        uses =
+          uses ??
+          (await this.planUsesOutside(organizationId, plan, options.group));
+        if (planHasRoom(plan, uses, actionKey)) {
+          uses = [...uses, { actionKey }];
+          items.push({ actionKey, price: 0, included: true });
+          continue;
+        }
+      }
+      if (!freeLeft.has(actionKey)) {
+        freeLeft.set(
+          actionKey,
+          await this.freeUnitsRemaining(organizationId, actionKey)
+        );
+      }
+      const left = freeLeft.get(actionKey);
+      if (left) {
+        freeLeft.set(actionKey, left - 1);
+        items.push({ actionKey, price: 0 });
+        continue;
+      }
+      items.push({ actionKey, price: priced.price });
+    }
+    return items;
+  }
+
+  // The included posts used this month, less those standing for the posts
+  // of `group` that were not sent yet.
+  private async planUsesOutside(
+    organizationId: string,
+    plan: PlanAllowance,
+    group?: string
+  ) {
+    const uses = await this._wallet.planUses(organizationId, plan);
+    if (!group || !uses.length) {
+      return uses;
+    }
+    const rows = await this._wallet.postsInGroups(organizationId, [group]);
+    const standing = await this._wallet.standingCharges(
+      organizationId,
+      rows.filter((r) => !postWasSent(r)).map((r) => postChargeKey(r.id))
+    );
+    const held = new Set(
+      [...standing.values()].filter(isPlanUse).map((e) => e.idempotencyKey)
+    );
+    return uses.filter((u) => !held.has(u.idempotencyKey));
+  }
+
   // The one rule for what a post is charged as: `<provider>.post_link` when
   // the text carries a link (X's URL rules, bare domains included, and a
   // "(post:<id>)" reference counts as the URL it becomes) and that row is
@@ -1519,9 +1764,8 @@ export class WalletService {
   }
 
   // A post and its replies on one channel, priced with the same link rule
-  // that charges them, for the composer and the MCP. Channels the wallet
-  // does not charge give no items and a price of 0. Units still in a free
-  // allowance are priced at 0.
+  // that charges them, for the composer and the MCP (postContentsPrice).
+  // Channels the wallet does not charge give no items and a price of 0.
   //
   // Posts are charged when they are scheduled. `group` is the post being
   // edited: what it already paid is credited against the new price, so
@@ -1534,28 +1778,12 @@ export class WalletService {
     contents: string[],
     options: { group?: string; inter?: number } = {}
   ): Promise<Estimate> {
-    const items: EstimateItem[] = [];
-    const freeLeft = new Map<string, number | null>();
-    for (const content of contents) {
-      const actionKey = await this.postActionKey(identifier, content);
-      const priced = await this.price(actionKey);
-      if (!priced) {
-        continue;
-      }
-      if (!freeLeft.has(actionKey)) {
-        freeLeft.set(
-          actionKey,
-          await this.freeUnitsRemaining(organizationId, actionKey)
-        );
-      }
-      const left = freeLeft.get(actionKey);
-      if (left) {
-        freeLeft.set(actionKey, left - 1);
-        items.push({ actionKey, price: 0 });
-        continue;
-      }
-      items.push({ actionKey, price: priced.price });
-    }
+    const items = await this.postContentsPrice(
+      organizationId,
+      identifier,
+      contents,
+      { group: options.group }
+    );
     const alreadyPaid = options.group
       ? await this.paidForGroup(organizationId, options.group)
       : 0;
@@ -1594,7 +1822,9 @@ export class WalletService {
       this.balance(organizationId),
       this.autoTopUpRoom(organizationId),
     ]);
-    const missing = due - balance;
+    // Nothing is taken when nothing is due (posts the plan includes), so
+    // that is never short, whatever the balance.
+    const missing = due > 0 ? due - balance : 0;
     const topUpsNeeded =
       missing > 0 && room.perTopUp > 0 ? Math.ceil(missing / room.perTopUp) : 0;
     const autoCovers =

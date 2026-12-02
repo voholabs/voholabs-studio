@@ -79,6 +79,8 @@ const stubRepo = (
     usedUnits: jest.fn(async () => 0),
     updateWallet: jest.fn(async () => ({})),
     claimForecastNotice: jest.fn(async () => true),
+    organizationSubscription: jest.fn(async () => null),
+    planUses: jest.fn(async () => []),
     ...over,
   } as any);
 

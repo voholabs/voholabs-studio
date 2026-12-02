@@ -214,13 +214,8 @@ export const WalletCostLine: FC<{
   if (included > 0 && included === estimate.items.length) {
     return (
       <div className={className}>
-        <div className="flex items-center gap-[8px] text-[13px] min-w-0">
-          <span className="text-warm shrink-0 flex items-center">
-            <CoinsIcon size={16} />
-          </span>
-          <span className="text-[14px]">
-            {t('wallet_included_in_plan', 'Included in your plan')}
-          </span>
+        <div className="text-[13px] text-textItemBlur">
+          {t('wallet_included_in_plan', 'Included in your plan')}
         </div>
       </div>
     );

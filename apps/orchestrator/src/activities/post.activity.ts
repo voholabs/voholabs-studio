@@ -9,6 +9,7 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { stripLinks } from '@gitroom/helpers/utils/strip.links';
 import {
+  includedPostsUsedMessage,
   InsufficientCreditsError,
   notEnoughCreditsMessage,
   postOccurrenceChargeKey,
@@ -203,7 +204,7 @@ export class PostActivity {
   // post queued before that (or a repeat occurrence) is charged now, priced
   // on the text sent to the network. A post the plan includes is charged at
   // 0 and counts against the month's included posts; past them, a workspace
-  // the wallet does not pay for is refused like a locked channel. Returns the
+  // the wallet does not pay for is refused (includedPostsUsedMessage). Returns the
   // charge to give back if publishing then fails.
   private async chargeForPost(
     integration: Integration,
@@ -240,10 +241,7 @@ export class PostActivity {
           integration.providerIdentifier,
           '',
           '',
-          await this._walletService.lockedProviderMessageFor(
-            integration.organizationId,
-            integration.providerIdentifier
-          )
+          includedPostsUsedMessage(integration.providerIdentifier)
         );
       }
       throw err;

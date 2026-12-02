@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import {
+  EstimateItem,
+  includedPostsUsedMessage,
   InsufficientCreditsError,
+  plusRequired,
   PostAllowance,
   postChargeKey,
   postWasSent,
@@ -14,7 +17,6 @@ import {
   SettleItem,
   WalletRepository,
 } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.repository';
-import { paidOnlyChannelMessage } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 
 // Posts are paid for when they are scheduled (Add to calendar, Post now, the
 // public API, an agent, a draft put on the schedule), never when they are
@@ -148,12 +150,10 @@ export class WalletPostsService {
   }
 
   // Refuses a post past the paid plan's included posts that the wallet does
-  // not pay for, with the channel's lock (Plus opens it).
-  private async allowanceUsed(organizationId: string, actionKey: string) {
-    return this._wallet.providerLocked(
-      organizationId,
-      actionKey.split('.')[0],
-      paidOnlyChannelMessage()
+  // not pay for: Plus pays for more.
+  private allowanceUsed(actionKey: string) {
+    return plusRequired(
+      includedPostsUsedMessage(providerOf(actionKey.split('.')[0]))
     );
   }
 
@@ -178,7 +178,7 @@ export class WalletPostsService {
       );
     } catch (err) {
       if (err instanceof PlanAllowanceUsedError) {
-        throw await this.allowanceUsed(organizationId, err.actionKey);
+        throw this.allowanceUsed(err.actionKey);
       }
       if (!(err instanceof InsufficientCreditsError)) {
         throw err;
@@ -265,6 +265,8 @@ export class WalletPostsService {
     }
 
     let net = 0;
+    // Included posts priced so far, so two plans do not count the same one.
+    const taken: EstimateItem[] = [];
     for (const plan of plans) {
       const rows = plan.group
         ? await this._repository.postsInGroups(organizationId, [plan.group])
@@ -281,15 +283,16 @@ export class WalletPostsService {
           plan.values
             .filter((value) => !value.id || !sent.has(value.id))
             .map((value) => value.content),
-          { group: plan.group }
+          { group: plan.group, taken }
         );
+        taken.push(...items);
         for (const item of items) {
           if (
             !item.included &&
             this._wallet.planAllowanceFor(allowance, item.actionKey)
               ?.walletPays === false
           ) {
-            throw await this.allowanceUsed(organizationId, item.actionKey);
+            throw this.allowanceUsed(item.actionKey);
           }
           net += item.price;
         }

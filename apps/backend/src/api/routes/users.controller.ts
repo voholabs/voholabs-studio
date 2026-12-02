@@ -217,7 +217,10 @@ export class UsersController {
         ? []
         : await this._walletService
             .includedPostProviders(organization.id)
-            .catch((): string[] => []),
+            .catch((err): string[] => {
+              console.error('Included posts could not be read:', err);
+              return [];
+            }),
       // The app is held on the onboarding steps until this is false.
       // @ts-ignore
       needsOnboarding: !!user.needsOnboarding,

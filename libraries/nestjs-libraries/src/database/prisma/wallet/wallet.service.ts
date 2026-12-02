@@ -285,6 +285,13 @@ export const walletPaymentRequired = (message: string) =>
 export const plusRequired = (message: string) =>
   new HttpException({ message, wallet: true, plus: true, url: '/plus' }, 402);
 
+// Shown when the posts the paid plan includes this month are used up and the
+// wallet does not pay for more.
+export const includedPostsUsedMessage = (identifier: string) =>
+  `The ${providerLabel(
+    identifier
+  )} posts included in your plan this month are used up. With Plus, more are paid per post from wallet credits.`;
+
 // Shown when work charged by usage needs Plus.
 export const usageTopUpRequiredMessage = (name: string) =>
   `${name} is included with Plus and paid from wallet credits. Get Plus, then try again.`;
@@ -1511,7 +1518,12 @@ export class WalletService {
     organizationId: string,
     identifier: string,
     contents: string[],
-    options: { group?: string } = {}
+    options: {
+      group?: string;
+      // Posts priced earlier in the same request: their included posts are
+      // taken already.
+      taken?: EstimateItem[];
+    } = {}
   ): Promise<EstimateItem[]> {
     const items: EstimateItem[] = [];
     const freeLeft = new Map<string, number | null>();
@@ -1527,7 +1539,16 @@ export class WalletService {
       if (plan) {
         uses =
           uses ??
-          (await this.planUsesOutside(organizationId, plan, options.group));
+          [
+            ...(await this.planUsesOutside(
+              organizationId,
+              plan,
+              options.group
+            )),
+            ...(options.taken || []).filter(
+              (i) => i.included && plan.keys.includes(i.actionKey)
+            ),
+          ];
         if (planHasRoom(plan, uses, actionKey)) {
           uses = [...uses, { actionKey }];
           items.push({ actionKey, price: 0, included: true });

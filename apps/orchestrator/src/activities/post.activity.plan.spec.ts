@@ -31,6 +31,7 @@ import { PostActivity } from '@gitroom/orchestrator/activities/post.activity';
 import { BadBody } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { planEndedPostMessage } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 import { PlanAllowanceUsedError } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.repository';
+import { includedPostsUsedMessage } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.service';
 
 const integration = (providerIdentifier: string) =>
   ({
@@ -194,7 +195,8 @@ describe('posts the plan includes in PostActivity', () => {
     const err = await activity.postSocial(integration('x'), posts).catch((e) => e);
     expect(err).toBeInstanceOf(BadBody);
     expect(err.nonRetryable).toBe(true);
-    expect(err.message).toBe('locked');
+    expect(err.message).toBe(includedPostsUsedMessage('x'));
+    expect(err.message).toContain('X posts included in your plan this month are used up');
     expect(provider.post).not.toHaveBeenCalled();
   });
 

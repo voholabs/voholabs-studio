@@ -462,7 +462,14 @@ export class BasePlanService {
       cardNeededFrom: cardFrom ? cardFrom.toISOString() : null,
       includedPostsUsed: await this._wallet
         .postAllowanceUsage(organizationId)
-        .catch((): PostAllowanceUsage[] => []),
+        .catch((err): PostAllowanceUsage[] => {
+          this._logger.error(
+            `Included posts of ${organizationId} could not be read: ${errorText(
+              err
+            )}`
+          );
+          return [];
+        }),
     };
   }
 

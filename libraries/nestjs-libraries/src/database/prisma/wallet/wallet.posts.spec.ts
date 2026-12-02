@@ -709,7 +709,12 @@ describe('Posts the paid plan includes', () => {
       .catch((e) => e);
     expect(err).toBeInstanceOf(HttpException);
     expect(err.getStatus()).toBe(402);
-    expect(err.getResponse()).toMatchObject({ wallet: true, plus: true });
+    expect(err.getResponse()).toMatchObject({
+      wallet: true,
+      plus: true,
+      message:
+        'The X posts included in your plan this month are used up. With Plus, more are paid per post from wallet credits.',
+    });
     expect(t.spends()).toHaveLength(1);
     // A post without a link still fits.
     t.setRows(group('g3', [post({ id: 'n1' })]));
@@ -733,6 +738,23 @@ describe('Posts the paid plan includes', () => {
       .catch((e) => e);
     expect(err.getStatus()).toBe(402);
     expect(err.getResponse()).toMatchObject({ plus: true });
+  });
+
+  it('counts the included posts once across several channels in one save', async () => {
+    const t = paid();
+    await t.ready();
+    const channel = (content: string) => ({
+      identifier: 'x',
+      values: [{ content: `<p>${content}</p>` }, { content: '<p>more</p>' }],
+      scheduled: true as const,
+    });
+    const err = await t.service
+      .assertCanSchedule(ORG, [channel('one'), channel('two')])
+      .catch((e) => e);
+    expect(err.getStatus()).toBe(402);
+    await expect(
+      t.service.assertCanSchedule(ORG, [channel('one')])
+    ).resolves.toBe(undefined);
   });
 
   it('charges the wallet past the allowance with Plus, exactly as before', async () => {

@@ -140,7 +140,8 @@ const applyPlan = async (
   return true;
 };
 
-// Sum of quantity of SPEND entries for an action that were not refunded.
+// Sum of quantity of SPEND entries for an action that were not refunded,
+// leaving out the posts a plan included (they have an allowance of their own).
 const usedUnitsQuery = async (
   client: Pick<Prisma.TransactionClient, '$queryRaw'>,
   organizationId: string,
@@ -154,6 +155,7 @@ const usedUnitsQuery = async (
       AND s."type" = 'SPEND'
       AND s."actionKey" = ${actionKey}
       AND s."createdAt" >= ${since || new Date(0)}
+      AND s."description" <> ${PLAN_DESCRIPTION}
       AND NOT EXISTS (
         SELECT 1 FROM "WalletEntry" r
         WHERE r."idempotencyKey" = 'refund:' || s."idempotencyKey"

@@ -30,6 +30,7 @@ jest.mock('@gitroom/nestjs-libraries/database/prisma/webhooks/webhooks.service',
 import { PostActivity } from '@gitroom/orchestrator/activities/post.activity';
 import { BadBody } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { planEndedPostMessage } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
+import { PlanAllowanceUsedError } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.repository';
 
 const integration = (providerIdentifier: string) =>
   ({
@@ -44,7 +45,12 @@ const posts = [
   { id: 'p1', content: 'hello', settings: '{}', image: '[]' },
 ] as any;
 
-const setup = (canPublish: boolean, refusal = planEndedPostMessage()) => {
+const setup = (
+  canPublish: boolean,
+  refusal = planEndedPostMessage(),
+  wallet: Record<string, any> = {},
+  allowanceUsed = false
+) => {
   const order: string[] = [];
   const provider = {
     editor: 'normal',
@@ -70,11 +76,16 @@ const setup = (canPublish: boolean, refusal = planEndedPostMessage()) => {
     unlocksProvider: jest.fn(async () => true),
     postActionKey: jest.fn(async () => 'x_post'),
     lockedProviderMessageFor: jest.fn(async () => 'locked'),
+    includesPosts: jest.fn(async () => false),
     refund: jest.fn(),
+    ...wallet,
   };
   const walletBilling = {
     charge: jest.fn(async () => {
       order.push('charge');
+      if (allowanceUsed) {
+        throw new PlanAllowanceUsedError('x.post');
+      }
       return { idempotencyKey: 'charge-1' };
     }),
   };
@@ -151,5 +162,48 @@ describe('the publish guard in PostActivity', () => {
     const { activity, order } = setup(true);
     await activity.postSocial(integration('x'), posts);
     expect(order).toEqual(['plan', 'charge', 'post']);
+  });
+});
+
+// The paid plan's included posts (WalletService.postAllowance): a workspace
+// without Plus publishes to X through the charge, which includes the post at
+// 0 or, once the month's posts are used up, refuses it like a locked channel.
+describe('posts the plan includes in PostActivity', () => {
+  const unlockedNo = { unlocksProvider: jest.fn(async () => false) };
+
+  it('publishes through the charge when the plan includes posts to X', async () => {
+    const { activity, provider, order, walletBilling } = setup(true, undefined, {
+      ...unlockedNo,
+      includesPosts: jest.fn(async () => true),
+    });
+    await activity.postSocial(integration('x'), posts);
+    expect(order).toEqual(['plan', 'charge', 'post']);
+    expect(walletBilling.charge).toHaveBeenCalledWith(
+      expect.objectContaining({ chargeKey: 'post:p1', organizationId: 'org' })
+    );
+    expect(provider.post).toHaveBeenCalled();
+  });
+
+  it('refuses with the lock once the included posts are used up, without posting', async () => {
+    const { activity, provider } = setup(
+      true,
+      undefined,
+      { ...unlockedNo, includesPosts: jest.fn(async () => true) },
+      true
+    );
+    const err = await activity.postSocial(integration('x'), posts).catch((e) => e);
+    expect(err).toBeInstanceOf(BadBody);
+    expect(err.nonRetryable).toBe(true);
+    expect(err.message).toBe('locked');
+    expect(provider.post).not.toHaveBeenCalled();
+  });
+
+  it('stays locked for a workspace whose plan includes no posts', async () => {
+    const { activity, provider, walletBilling } = setup(true, undefined, unlockedNo);
+    const err = await activity.postSocial(integration('x'), posts).catch((e) => e);
+    expect(err).toBeInstanceOf(BadBody);
+    expect(err.message).toBe('locked');
+    expect(walletBilling.charge).not.toHaveBeenCalled();
+    expect(provider.post).not.toHaveBeenCalled();
   });
 });

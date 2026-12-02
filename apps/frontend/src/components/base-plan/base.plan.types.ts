@@ -30,6 +30,21 @@ export interface BasePlanOffer {
   trialDays: number;
   // The trial's caps. The block and the paywall show them when present.
   trialLimits?: { channels: number; postsPerMonth: number } | null;
+  // Posts the paid plan includes each month on the channels charged per post.
+  includedPosts?: {
+    providers: string[];
+    postsPerMonth: number;
+    linkPostsPerMonth: number;
+  } | null;
+}
+
+// What the posts the paid plan includes have used this month, on one channel
+// charged per post.
+export interface BasePlanIncludedPostsUsed {
+  provider: string;
+  name: string;
+  posts: { used: number; limit: number };
+  links: { used: number; limit: number };
 }
 
 export interface BasePlanSubscription {
@@ -59,6 +74,9 @@ export interface BasePlanState {
   // When a free window without a card stops opening the app, while that is
   // still ahead. Null or absent otherwise.
   cardNeededFrom?: string | null;
+  // What the posts the paid plan includes have used this month. Empty or
+  // absent when the plan includes none.
+  includedPostsUsed?: BasePlanIncludedPostsUsed[];
   // Only on the browser's return from Checkout, when the API words the refusal.
   message?: string;
 }

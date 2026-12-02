@@ -292,7 +292,8 @@ export const Plug = () => {
   const { data, isLoading, mutate } = useSWR(`plugs-${plug.providerId}`, load);
   const t = useT();
   const walletAccess = useWalletAccess();
-  const perUse = usePerUseProviders();
+  // A plug's calls are charged whatever posts the plan includes.
+  const perUse = usePerUseProviders(true);
   const metered =
     (walletAccess === 'free' || walletAccess === 'payg') &&
     perUse.has(plug.identifier);

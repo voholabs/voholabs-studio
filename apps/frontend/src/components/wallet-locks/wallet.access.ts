@@ -24,6 +24,17 @@ export const useWalletAccess = (): WalletAccess | undefined => {
   return user.payAsYouGo ? 'payg' : 'free';
 };
 
+// Channels whose posts the paid plan still includes this month
+// (includedPostProviders on /user/self): posting to them needs neither Plus
+// nor credits while they last.
+const NONE_INCLUDED: string[] = [];
+
+export const useIncludedPostProviders = (): string[] => {
+  const user = useUser();
+  // @ts-ignore - sent by /user/self, not part of the Prisma user
+  return user?.includedPostProviders || NONE_INCLUDED;
+};
+
 // Lock and coins colour. Anything that costs money or needs Plus (a
 // pay-per-use price, a feature Plus opens) carries the warm
 // accent; the tone type stays so a second accent can come back in one place.
@@ -41,42 +52,58 @@ export const TONE_SOFT: Record<WalletTone, string> = {
 
 // Providers whose channels charge per use, from the price rows. Their
 // connected channels keep a warm ring wherever channels are listed or
-// picked. Empty for paid plans.
-export const usePerUseProviders = (): Set<string> => {
+// picked. Empty for paid plans. Without the channels whose posts the plan
+// still includes, unless `withIncluded` (plugs: their calls are charged
+// whatever the plan includes).
+export const usePerUseProviders = (withIncluded = false): Set<string> => {
   const access = useWalletAccess();
   const walletOrg = access === 'free' || access === 'payg';
   const { data } = useWalletPrices(walletOrg);
+  const includedPosts = useIncludedPostProviders();
+  const included = withIncluded ? NONE_INCLUDED : includedPosts;
   return useMemo(
     () =>
       new Set(
         walletOrg
           ? (data || [])
               .flatMap((s) => s.actions)
-              .filter((a) => !!a.provider && a.billing === 'PER_USE')
+              .filter(
+                (a) =>
+                  !!a.provider &&
+                  a.billing === 'PER_USE' &&
+                  !included.includes(a.provider)
+              )
               .map((a) => a.provider as string)
           : []
       ),
-    [data, walletOrg]
+    [data, walletOrg, included]
   );
 };
 
 // Providers Plus opens (a price row with requiresTopUp), for a free-plan
 // workspace without Plus: they show a lock wherever channels are added or
-// listed. Empty with Plus, and on paid plans.
+// listed. Empty with Plus, and on paid plans; without the channels whose
+// posts the plan still includes.
 export const useTopUpProviders = (): Set<string> => {
   const access = useWalletAccess();
   const { data } = useWalletPrices(access === 'free');
+  const included = useIncludedPostProviders();
   return useMemo(
     () =>
       new Set(
         access === 'free'
           ? (data || [])
               .flatMap((s) => s.actions)
-              .filter((a) => !!a.provider && a.requiresTopUp)
+              .filter(
+                (a) =>
+                  !!a.provider &&
+                  a.requiresTopUp &&
+                  !included.includes(a.provider)
+              )
               .map((a) => a.provider as string)
           : []
       ),
-    [data, access]
+    [data, access, included]
   );
 };
 

@@ -176,6 +176,7 @@ export class WalletPublicService {
       items: estimate.items.map((item) => ({
         actionKey: item.actionKey,
         credits: toCredits(item.price),
+        includedInPlan: !!item.included,
       })),
       ...(estimate.short ? { topUpUrl: topUpUrl() } : {}),
     };

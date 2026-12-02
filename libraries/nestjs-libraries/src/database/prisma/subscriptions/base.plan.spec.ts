@@ -224,6 +224,9 @@ const build = (
   const wallet = {
     settings: jest.fn(async () => options.settings || SETTINGS),
     notify: jest.fn(async () => undefined),
+    postProviders: jest.fn(async () => ['x']),
+    includedPostLimits: jest.fn(async () => ({ posts: 100, linkPosts: 10 })),
+    postAllowanceUsage: jest.fn(async () => [] as any[]),
   };
   const service = new BasePlanService(
     wallet as any,
@@ -260,6 +263,11 @@ describe('offer', () => {
       yearly: 5900,
       trialDays: 7,
       trialLimits: { channels: 10, postsPerMonth: 100 },
+      includedPosts: {
+        providers: ['x'],
+        postsPerMonth: 100,
+        linkPostsPerMonth: 10,
+      },
     });
   });
 
@@ -1541,6 +1549,11 @@ describe('plan', () => {
         yearly: 5900,
         trialDays: 7,
         trialLimits: { channels: 10, postsPerMonth: 100 },
+        includedPosts: {
+          providers: ['x'],
+          postsPerMonth: 100,
+          linkPostsPerMonth: 10,
+        },
       },
       trialEligible: false,
       subscription: {
@@ -1554,6 +1567,7 @@ describe('plan', () => {
       windowSubscribed: false,
       firstChargeAt: null,
       cardNeededFrom: null,
+      includedPostsUsed: [],
     });
   });
 

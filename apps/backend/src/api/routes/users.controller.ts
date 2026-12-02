@@ -211,6 +211,13 @@ export class UsersController {
         : await this._walletService
             .access(organization.id)
             .then((a) => ({ payAsYouGo: a.open, plus: a.plus }))),
+      // Channels whose posts the paid plan still includes this month: they
+      // are open to post to without Plus (WalletService.postAllowance).
+      includedPostProviders: hasAccess(org)
+        ? []
+        : await this._walletService
+            .includedPostProviders(organization.id)
+            .catch((): string[] => []),
       // The app is held on the onboarding steps until this is false.
       // @ts-ignore
       needsOnboarding: !!user.needsOnboarding,

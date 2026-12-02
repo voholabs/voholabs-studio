@@ -528,6 +528,8 @@ export class BasePlanService {
         },
       ],
       payment_method_collection: 'always',
+      // A promotion code can be entered on the monthly plan only.
+      allow_promotion_codes: params.interval === 'month',
       // Cards only, so every payment method has a card fingerprint: the
       // configuration in the settings (card on, wallets and Link off), else
       // the card type alone with Link hidden.

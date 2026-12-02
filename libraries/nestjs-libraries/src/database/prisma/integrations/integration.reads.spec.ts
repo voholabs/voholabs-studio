@@ -49,7 +49,7 @@ describe('IntegrationService.chargeApiReads', () => {
     );
   });
 
-  it("charges two reads per post read, under today's prefix", async () => {
+  it("charges one read per post read, under today's prefix", async () => {
     const { service, walletBilling } = make();
     await service.chargeApiReads({
       orgId: 'org-1',
@@ -57,13 +57,13 @@ describe('IntegrationService.chargeApiReads', () => {
       postIds: ['a', 'b'],
       reference: 'channel-1',
     });
-    expect(READS_PER_ANALYTICS_POST).toBe(2);
+    expect(READS_PER_ANALYTICS_POST).toBe(1);
     expect(walletBilling.chargeItems).toHaveBeenCalledWith({
       organizationId: 'org-1',
       actionKey: 'x.post_read',
       chargePrefix: analyticsReadPrefix('x', 'org-1'),
       items: ['a', 'b'],
-      unitsPerItem: 2,
+      unitsPerItem: 1,
       reference: 'channel-1',
       allowNegative: true,
     });

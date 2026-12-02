@@ -85,6 +85,7 @@ const make = (
         _id: string,
         _token: string,
         _date: number,
+        _offset?: number,
         onPostsRead?: (count: number, ids: string[]) => void
       ) => {
         onPostsRead?.(2, ['p1', 'p2']);
@@ -133,7 +134,7 @@ describe('IntegrationService.checkAnalytics wallet pre-check', () => {
 
   it('reads X and charges the reads after when the balance is above zero', async () => {
     const { service, provider, wallet, autoTopUp } = make({ balance: 500 });
-    expect(await service.checkAnalytics(org, 'channel-1', '7')).toEqual(rows);
+    expect(await service.checkAnalytics(org, 'channel-1', '7')).toMatchObject(rows);
     expect(provider.analytics).toHaveBeenCalledTimes(1);
     // No top-up before the read (the charge's usual threshold check may run).
     expect(autoTopUp).not.toHaveBeenCalledWith('org-1', 1, true);
@@ -175,7 +176,7 @@ describe('IntegrationService.checkAnalytics wallet pre-check', () => {
       room: { perTopUp: 100000, topUps: 3, amount: 1000 },
       topUpAdds: 100000,
     });
-    expect(await service.checkAnalytics(org, 'channel-1', '7')).toEqual(rows);
+    expect(await service.checkAnalytics(org, 'channel-1', '7')).toMatchObject(rows);
     expect(autoTopUp).toHaveBeenCalledWith('org-1', 1, true);
     expect(provider.analytics).toHaveBeenCalledTimes(1);
   });
@@ -195,7 +196,7 @@ describe('IntegrationService.checkAnalytics wallet pre-check', () => {
   it('returns cached analytics at zero balance without a check (no X call)', async () => {
     redis.get.mockResolvedValue(JSON.stringify(rows));
     const { service, provider, walletService } = make({ balance: 0 });
-    expect(await service.checkAnalytics(org, 'channel-1', '7')).toEqual(rows);
+    expect(await service.checkAnalytics(org, 'channel-1', '7')).toMatchObject(rows);
     expect(provider.analytics).not.toHaveBeenCalled();
     expect(walletService.balance).not.toHaveBeenCalled();
   });
@@ -205,7 +206,7 @@ describe('IntegrationService.checkAnalytics wallet pre-check', () => {
       balance: 0,
       paidPlan: true,
     });
-    expect(await service.checkAnalytics(org, 'channel-1', '7')).toEqual(rows);
+    expect(await service.checkAnalytics(org, 'channel-1', '7')).toMatchObject(rows);
     expect(provider.analytics).toHaveBeenCalledTimes(1);
     expect(walletService.balance).not.toHaveBeenCalled();
     expect(wallet.chargeItems).not.toHaveBeenCalled();
@@ -216,7 +217,7 @@ describe('IntegrationService.checkAnalytics wallet pre-check', () => {
     const { service, provider } = make({ balance: 0, paidPlan: true });
     expect(
       await service.checkAnalytics(org, 'channel-1', '7', false, true)
-    ).toEqual(rows);
+    ).toMatchObject(rows);
     expect(redis.get).toHaveBeenCalled();
     expect(provider.analytics).not.toHaveBeenCalled();
   });
@@ -226,7 +227,7 @@ describe('IntegrationService.checkAnalytics wallet pre-check', () => {
     const { service, provider } = make({ balance: 500 });
     expect(
       await service.checkAnalytics(org, 'channel-1', '7', false, true)
-    ).toEqual(rows);
+    ).toMatchObject(rows);
     expect(redis.get).not.toHaveBeenCalled();
     expect(provider.analytics).toHaveBeenCalledTimes(1);
   });

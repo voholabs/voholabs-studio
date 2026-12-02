@@ -514,6 +514,7 @@ export const Menu: FC<{
             )}
           {canDisable &&
             !findIntegration?.refreshNeeded &&
+            !findIntegration?.inBetweenSteps &&
             findIntegration?.identifier !== 'sanity' && (
             <div
               className="flex gap-[12px] items-center py-[8px] px-[10px]"

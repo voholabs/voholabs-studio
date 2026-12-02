@@ -139,6 +139,9 @@ export function isBlockedIPv6(ip: string): boolean {
 
   if (groups.every((g) => g === 0)) return true; // :: unspecified
   if (groups.slice(0, 7).every((g) => g === 0) && g7 === 1) return true; // ::1
+  // ::/96 as a whole: unspecified, loopback and the deprecated
+  // IPv4-compatible form, which is never a public destination
+  if (groups.slice(0, 6).every((g) => g === 0)) return true;
 
   if ((g0 & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
   if ((g0 & 0xffc0) === 0xfec0) return true; // fec0::/10 site-local (deprecated)

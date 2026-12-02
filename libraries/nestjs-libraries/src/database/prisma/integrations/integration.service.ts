@@ -17,6 +17,12 @@ import dayjs from 'dayjs';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import {
+  CONNECT_STATE_TTL_SECONDS,
+  connectStateKey,
+  serializeConnectState,
+} from '@gitroom/nestjs-libraries/integrations/connect.state';
+import { automationsEnabled } from '@gitroom/helpers/utils/automations.enabled';
+import {
   NotEnoughScopes,
   RefreshToken,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
@@ -29,6 +35,7 @@ import { AutopostRepository } from '@gitroom/nestjs-libraries/database/prisma/au
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { IntegrationPictureService } from '@gitroom/nestjs-libraries/integrations/integration.picture.service';
 import { TemporalService } from 'nestjs-temporal-core';
+import { randomBytes } from 'crypto';
 
 dayjs.extend(utc);
 
@@ -62,9 +69,9 @@ import {
 // wallet rows.
 export type PaidApiAction = 'post_read' | 'user_lookup';
 
-// Channel analytics reads each post twice: once in the timeline, then again
-// for its stats. Both reads are billed by X.
-export const READS_PER_ANALYTICS_POST = 2;
+// Channel analytics reads each post once: the timeline returns it with its
+// stats. X bills that read.
+export const READS_PER_ANALYTICS_POST = 1;
 
 // A post's channel-analytics reads are charged at most once per UTC day per
 // workspace, whichever window (7, 30, 90 days) or refresh reads it first.
@@ -178,7 +185,9 @@ export class IntegrationService {
     isBetweenSteps = false,
     refresh?: string,
     timezone?: number,
-    customInstanceDetails?: string
+    customInstanceDetails?: string,
+    rootInternalId?: string,
+    expectedRootInternalId?: string | null
   ) {
     // The avatar is NOT copied into our storage any more. A copy went stale the
     // moment someone changed their picture on the network, and because the
@@ -204,7 +213,93 @@ export class IntegrationService {
       isBetweenSteps,
       refresh,
       timezone,
-      customInstanceDetails
+      customInstanceDetails,
+      rootInternalId,
+      expectedRootInternalId
+    );
+  }
+
+  saveScopes(org: string, id: string, scopes: string[]) {
+    return this._integrationRepository.saveScopes(org, id, scopes);
+  }
+
+  // Channels connected before their permissions were saved: the platform is
+  // asked what their token has, in the background and once a day at most per
+  // channel, so a channel that already has a permission is not asked to
+  // reconnect for it. Only when a feature needs them (automations).
+  async fillMissingScopes(
+    org: string,
+    integrations: Pick<
+      Integration,
+      'id' | 'scopes' | 'providerIdentifier' | 'disabled' | 'refreshNeeded'
+    >[]
+  ) {
+    if (!automationsEnabled()) {
+      return;
+    }
+
+    for (const integration of integrations) {
+      if (
+        integration.scopes ||
+        integration.disabled ||
+        integration.refreshNeeded ||
+        !this._integrationManager.getSocialIntegration(
+          integration.providerIdentifier
+        )?.grantedScopes
+      ) {
+        continue;
+      }
+
+      try {
+        if (
+          !(await ioRedis.set(
+            `fill_scopes:${integration.id}`,
+            '1',
+            'EX',
+            86400,
+            'NX'
+          ))
+        ) {
+          continue;
+        }
+
+        const full = await this._integrationRepository.getIntegrationById(
+          org,
+          integration.id
+        );
+        if (!full || full.scopes || full.deletedAt) {
+          continue;
+        }
+
+        const scopes = await this._integrationManager.getSocialIntegration(
+          full.providerIdentifier
+        ).grantedScopes!(full);
+        if (scopes?.length) {
+          await this._integrationRepository.fillScopes(org, full.id, scopes);
+        }
+      } catch (err) {
+        /** tried again tomorrow **/
+      }
+    }
+  }
+
+  // The permissions a channel has: the ones it was connected with, or for
+  // channels connected before they were saved, the required ones (a connect
+  // without them fails)
+  getGrantedScopes(integration: Pick<Integration, 'scopes' | 'providerIdentifier'>) {
+    try {
+      const scopes = JSON.parse(integration.scopes || 'null');
+      if (Array.isArray(scopes)) {
+        return scopes as string[];
+      }
+    } catch (err) {
+      /** saved before **/
+    }
+
+    return (
+      this._integrationManager.getSocialIntegration(
+        integration.providerIdentifier
+      )?.scopes || []
     );
   }
 
@@ -222,6 +317,25 @@ export class IntegrationService {
 
   getChannelHealth(org: string, includeDeleted = false) {
     return this._integrationRepository.getChannelHealth(org, includeDeleted);
+  }
+
+  // Only for providers that cannot post without a selected page: the channel
+  // is still in between steps, or its internalId still equals the account id
+  // because a token refresh flipped inBetweenSteps off
+  needsPageSelection(
+    integration: Pick<
+      Integration,
+      'inBetweenSteps' | 'internalId' | 'rootInternalId'
+    >,
+    provider: SocialProvider
+  ) {
+    return (
+      !!provider?.pageRequiredToPost &&
+      (integration.inBetweenSteps ||
+        (!!integration.rootInternalId &&
+          integration.internalId === integration.rootInternalId &&
+          !provider.isPageId?.(integration.internalId)))
+    );
   }
 
   getIntegrationForOrder(id: string, order: string, user: string, org: string) {
@@ -508,22 +622,27 @@ export class IntegrationService {
       const data = await this.refreshToken(provider, integration.refreshToken!);
 
       if (!data) {
-        await this.informAboutRefreshError(
-          integration.organizationId,
-          integration
-        );
-        await this._integrationRepository.refreshNeeded(
+        const flagged = await this._integrationRepository.refreshNeeded(
           integration.organizationId,
           integration.id
         );
-        return;
+        if (flagged) {
+          await this.informAboutRefreshError(
+            integration.organizationId,
+            integration
+          );
+        }
+        continue;
       }
 
       const { refreshToken, accessToken, expiresIn } = data;
 
       await this.createOrUpdateIntegration(
         undefined,
-        !!provider.oneTimeToken,
+        // a root that is a page id (older channels) names no login: other
+        // organizations' channels of that page can belong to other logins
+        !!provider.oneTimeToken &&
+          !provider.isPageId?.(integration.rootInternalId || ''),
         integration.organizationId,
         integration.name,
         undefined,
@@ -532,7 +651,15 @@ export class IntegrationService {
         integration.providerIdentifier,
         accessToken,
         refreshToken,
-        expiresIn
+        expiresIn,
+        undefined,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        // stored only if no reconnect moved the channel meanwhile
+        integration.rootInternalId
       );
     }
   }
@@ -601,13 +728,16 @@ export class IntegrationService {
     if (!getIntegration) {
       throw new HttpException('Integration not found', HttpStatus.NOT_FOUND);
     }
-    if (!getIntegration.inBetweenSteps) {
-      throw new HttpException('Invalid request', HttpStatus.BAD_REQUEST);
-    }
-
     const provider = this._integrationManager.getSocialIntegration(
       getIntegration.providerIdentifier
     );
+
+    if (
+      !getIntegration.inBetweenSteps &&
+      !this.needsPageSelection(getIntegration, provider)
+    ) {
+      throw new HttpException('Invalid request', HttpStatus.BAD_REQUEST);
+    }
 
     if (!provider.fetchPageInformation) {
       throw new HttpException(
@@ -642,15 +772,43 @@ export class IntegrationService {
       org,
       String(getIntegrationInformation.id)
     );
-    await this._integrationRepository.updateIntegration(id, {
-      picture: getIntegrationInformation.picture,
-      internalId: String(getIntegrationInformation.id),
-      organizationId: org,
-      name: getIntegrationInformation.name,
-      inBetweenSteps: false,
-      token: getIntegrationInformation.access_token,
-      profile: getIntegrationInformation.username,
-    });
+
+    // The account is already a channel of another provider (the other login
+    // of the same platform): updateIntegration only takes over a channel of
+    // the same provider, the save would fail on the unique account id
+    const connected =
+      await this._integrationRepository.getIntegrationByInternalId(
+        org,
+        String(getIntegrationInformation.id)
+      );
+    if (
+      connected &&
+      connected.id !== id &&
+      connected.providerIdentifier !== getIntegration.providerIdentifier
+    ) {
+      throw new HttpException(
+        'This account is already connected as another channel, please delete one of them first',
+        HttpStatus.BAD_REQUEST
+      );
+    }
+
+    const saved = await this._integrationRepository.updateIntegration(
+      id,
+      {
+        picture: getIntegrationInformation.picture,
+        internalId: String(getIntegrationInformation.id),
+        organizationId: org,
+        name: getIntegrationInformation.name,
+        inBetweenSteps: false,
+        token: getIntegrationInformation.access_token,
+        profile: getIntegrationInformation.username,
+      },
+      getIntegration
+    );
+
+    if (!saved) {
+      throw new HttpException('Invalid request', HttpStatus.BAD_REQUEST);
+    }
 
     return { success: true };
   }
@@ -661,6 +819,137 @@ export class IntegrationService {
   async analyticsUpdatedAt(orgId: string, integration: string, date: string) {
     const key = analyticsCacheKey(orgId, integration, date);
     return (await ioRedis.get(`${key}:at`)) || null;
+  }
+
+  // Connect links (public API): the link opens a page that explains what
+  // connecting the channel means, and only from there the person is sent to
+  // the platform. Like the invite links of the dashboard, only providers that
+  // connect with a plain redirect can be linked.
+  async createConnectLink(
+    org: string,
+    integration: string,
+    redirectUrl?: string
+  ) {
+    if (
+      !this._integrationManager
+        .getAllowedSocialsIntegrations()
+        .includes(integration) ||
+      this._integrationManager.isHiddenProvider(integration)
+    ) {
+      throw new HttpException('Integration not allowed', HttpStatus.BAD_REQUEST);
+    }
+
+    if (
+      !this._integrationManager
+        .getLinkableSocialsIntegrations()
+        .includes(integration)
+    ) {
+      throw new HttpException(
+        'This integration cannot be connected with a link',
+        HttpStatus.BAD_REQUEST
+      );
+    }
+
+    const token = randomBytes(32).toString('hex');
+    await ioRedis.set(
+      `connectLink:${token}`,
+      JSON.stringify({
+        org,
+        integration,
+        redirectUrl,
+        redirectTo: redirectUrl
+          ? this.connectLinkRedirectHost(redirectUrl)
+          : undefined,
+      }),
+      'EX',
+      3600
+    );
+
+    return { url: `${process.env.FRONTEND_URL}/integrations/connect/${token}` };
+  }
+
+  // The browser is sent to this URL with the result added to its query string,
+  // and the page shows its host: it has to be http(s), parse the way a browser
+  // reads it and carry no fragment
+  private connectLinkRedirectHost(redirectUrl: string) {
+    try {
+      const { protocol, host } = new URL(redirectUrl);
+      if (
+        ['http:', 'https:'].includes(protocol) &&
+        !redirectUrl.includes('#')
+      ) {
+        return host;
+      }
+    } catch (err) {}
+
+    throw new HttpException(
+      'The redirect URL must be an http(s) URL without a fragment',
+      HttpStatus.BAD_REQUEST
+    );
+  }
+
+  private async loadConnectLink(token: string) {
+    const link = JSON.parse(
+      (await ioRedis.get(`connectLink:${token}`)) || 'null'
+    ) as {
+      org: string;
+      integration: string;
+      redirectUrl?: string;
+      redirectTo?: string;
+    } | null;
+    if (!link) {
+      throw new HttpException(
+        'This connection link expired, please ask for a new one',
+        HttpStatus.NOT_FOUND
+      );
+    }
+    return link;
+  }
+
+  // The organization the channel is added to, the controller checks its plan
+  async getConnectLinkOrganization(token: string) {
+    return (await this.loadConnectLink(token)).org;
+  }
+
+  // What the page shows: the platform, and where the person ends up afterwards
+  async getConnectLink(token: string) {
+    const { integration, redirectTo } = await this.loadConnectLink(token);
+    const provider = this._integrationManager.getSocialIntegration(integration);
+    return {
+      identifier: provider.identifier,
+      name: provider.name,
+      ...(redirectTo ? { redirectTo } : {}),
+    };
+  }
+
+  // The person agreed: from here it is the same flow as connecting from the
+  // dashboard, the platform sends them back to /integrations/social/:provider.
+  // The link stays valid until it expires, so they can come back and try again
+  async startConnectLink(token: string) {
+    const { org, integration, redirectUrl } = await this.loadConnectLink(token);
+    const provider = this._integrationManager.getSocialIntegration(integration);
+
+    try {
+      const { codeVerifier, state, url } = await provider.generateAuthUrl();
+
+      await ioRedis.set(
+        connectStateKey(state),
+        serializeConnectState({ orgId: org, via: 'api' }),
+        'EX',
+        CONNECT_STATE_TTL_SECONDS
+      );
+      await ioRedis.set(`login:${state}`, codeVerifier, 'EX', 3600);
+      if (redirectUrl) {
+        await ioRedis.set(`redirect:${state}`, redirectUrl, 'EX', 3600);
+      }
+
+      return { url };
+    } catch (err) {
+      throw new HttpException(
+        'Failed to generate auth URL',
+        HttpStatus.INTERNAL_SERVER_ERROR
+      );
+    }
   }
 
   // `fresh` skips the cache and reads the network again (a wallet workspace
@@ -693,9 +982,15 @@ export class IntegrationService {
       getIntegration.providerIdentifier
     );
 
+    // A deleted channel is neither refreshed nor called
+    if (getIntegration.deletedAt) {
+      return [];
+    }
+
     try {
       if (
-        dayjs(getIntegration?.tokenExpiration).isBefore(dayjs()) ||
+        (dayjs(getIntegration?.tokenExpiration).isBefore(dayjs()) &&
+          !integrationProvider.noRefreshBeforeCall) ||
         forceRefresh
       ) {
         const data = await this._refreshIntegrationService.refresh(
@@ -730,7 +1025,7 @@ export class IntegrationService {
         // A wallet workspace pays for each post read (only on a cache miss,
         // above). Before X is asked its balance must be above zero (auto
         // top-up may refill it); otherwise this throws the wallet 402. The
-        // reads are then charged by how many posts came back, two reads per
+        // reads are then charged by how many posts came back, one read per
         // post.
         const walletPays = await this.paysFromWallet(
           org.id,
@@ -747,9 +1042,9 @@ export class IntegrationService {
           return [];
         }
 
-        // A provider the wallet pays for takes a 4th argument that is told
-        // which posts were read (XProvider.analytics). Other providers use the
-        // 4th argument for something else, so it is only passed here.
+        // A provider the wallet pays for takes a 5th argument that is told
+        // which posts were read (XProvider.analytics). Other providers do not
+        // take it, so it is only passed here.
         const postsRead: string[] = [];
         const loadAnalytics = walletPays
           ? await (
@@ -757,6 +1052,7 @@ export class IntegrationService {
                 id: string,
                 accessToken: string,
                 date: number,
+                offset: number,
                 onPostsRead: (count: number, ids: string[]) => void
               ) => Promise<AnalyticsData[]>
             ).call(
@@ -764,6 +1060,7 @@ export class IntegrationService {
               getIntegration.internalId,
               getIntegration.token,
               days,
+              0,
               (_count: number, ids: string[]) => {
                 postsRead.push(...ids);
               }
@@ -775,7 +1072,7 @@ export class IntegrationService {
             );
         if (walletPays && postsRead.length > 0) {
           // The reads already happened, so they are charged even into a
-          // negative balance: two reads per post, and only for posts not
+          // negative balance: one read per post, and only for posts not
           // already charged today (another window or a refresh).
           await this.chargeApiReads({
             orgId: org.id,
@@ -784,13 +1081,39 @@ export class IntegrationService {
             reference: getIntegration.id,
           });
         }
+
+        // The same window one period earlier, for the comparison, when the
+        // provider can load it, for the ranges the app offers and only when
+        // there is something to compare. Otherwise no comparison. A read the
+        // wallet pays for is never doubled for it.
+        const previousAnalytics =
+          !walletPays &&
+          integrationProvider.analyticsPreviousPeriod &&
+          loadAnalytics?.length &&
+          integrationProvider.analyticsDays?.().includes(days)
+            ? await integrationProvider
+                .analytics(
+                  getIntegration.internalId,
+                  getIntegration.token,
+                  days,
+                  days
+                )
+                .catch((): AnalyticsData[] => [])
+            : [];
+
+        const analytics = this.withPeriodTotals(
+          loadAnalytics,
+          previousAnalytics,
+          days
+        );
+
         const ttl =
           !process.env.NODE_ENV || process.env.NODE_ENV === 'development'
             ? 1
             : 3600;
         await ioRedis.set(
           analyticsCacheKey(org.id, integration, date),
-          JSON.stringify(loadAnalytics),
+          JSON.stringify(analytics),
           'EX',
           ttl
         );
@@ -800,7 +1123,7 @@ export class IntegrationService {
           'EX',
           ttl
         );
-        return loadAnalytics;
+        return analytics;
       }
 
       return [];
@@ -827,6 +1150,69 @@ export class IntegrationService {
       );
       return [];
     }
+  }
+
+  // Each metric's value for the whole period (the sum of its points, their
+  // average or the latest one, as the provider says), and the same value one
+  // period earlier when it was loaded
+  withPeriodTotals(
+    analytics: AnalyticsData[],
+    previous: AnalyticsData[] = [],
+    days = 0
+  ): AnalyticsData[] {
+    return (analytics || []).map((metric) => {
+      const total = this.periodTotal(metric);
+      const earlier = previous.find((p) => p.label === metric.label);
+
+      // Platforms that report days late (YouTube, LinkedIn followers) return
+      // fewer days for the current period: compare the same number of days
+      // from the start of each period, not a full period with a partial one
+      const comparable =
+        earlier &&
+        metric.data?.length > 1 &&
+        earlier.data?.length > metric.data.length
+          ? { ...earlier, data: earlier.data.slice(0, metric.data.length) }
+          : earlier;
+
+      const before = days ? this.periodTotal(comparable) : undefined;
+
+      return {
+        ...metric,
+        ...(total !== undefined ? { total } : {}),
+        ...(before !== undefined
+          ? {
+              previous: {
+                total: before,
+                from: dayjs()
+                  .subtract(days * 2, 'day')
+                  .format('YYYY-MM-DD'),
+                to: dayjs().subtract(days, 'day').format('YYYY-MM-DD'),
+              },
+            }
+          : {}),
+      };
+    });
+  }
+
+  private periodTotal(metric?: AnalyticsData): string | undefined {
+    const values = (metric?.data || [])
+      .map((point) => Number(point.total))
+      .filter((point) => Number.isFinite(point));
+
+    if (!metric || !values.length) {
+      return undefined;
+    }
+
+    if (metric.aggregation === 'latest') {
+      return String(values[values.length - 1]);
+    }
+
+    const sum = values.reduce((all, point) => all + point, 0);
+    if (metric.average || metric.aggregation === 'average') {
+      return String(Math.round((sum / values.length) * 100) / 100);
+    }
+
+    return String(sum);
   }
 
   customers(orgId: string) {

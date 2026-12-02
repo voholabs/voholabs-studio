@@ -4,6 +4,7 @@ import { IntegrationSchedulePostTool } from './integration.schedule.post';
 import { AccountInfoTool } from '@gitroom/nestjs-libraries/chat/tools/account.info.tool';
 import { IntegrationListTool } from '@gitroom/nestjs-libraries/chat/tools/integration.list.tool';
 import { GroupListTool } from '@gitroom/nestjs-libraries/chat/tools/group.list.tool';
+import { IntegrationConnectTool } from '@gitroom/nestjs-libraries/chat/tools/integration.connect.tool';
 import { UploadFromUrlTool } from '@gitroom/nestjs-libraries/chat/tools/upload.from.url.tool';
 import { PostsListTool } from '@gitroom/nestjs-libraries/chat/tools/posts.list.tool';
 import { PostsDeleteTool } from '@gitroom/nestjs-libraries/chat/tools/posts.delete.tool';
@@ -57,6 +58,7 @@ export const toolList = [
   SkillGetTool,
   IntegrationListTool,
   GroupListTool,
+  IntegrationConnectTool,
   IntegrationValidationTool,
   IntegrationTriggerTool,
   IntegrationSchedulePostTool,

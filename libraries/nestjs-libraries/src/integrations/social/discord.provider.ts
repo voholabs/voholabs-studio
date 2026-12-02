@@ -5,7 +5,10 @@ import {
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { makeState, makeCodeVerifier } from '@gitroom/nestjs-libraries/services/make.is';
-import { SocialAbstract } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import {
+  BadBody,
+  SocialAbstract,
+} from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { Integration } from '@prisma/client';
 import { DiscordDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/discord.dto';
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
@@ -582,6 +585,18 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
     }, this.identifier);
   }
 
+  private async assertChannelInGuild(guildId: string, channel: string) {
+    const allowed = await this.channels('', {}, guildId);
+    if (!allowed.some((p: { id: string }) => p.id === String(channel))) {
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify({ channel }),
+        '{}',
+        'The selected channel does not belong to the connected Discord server'
+      );
+    }
+  }
+
   async post(
     id: string,
     accessToken: string,
@@ -589,6 +604,7 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
   ): Promise<PostResponse[]> {
     const [firstPost] = postDetails;
     const channel = firstPost.settings.channel;
+    await this.assertChannelInGuild(id, channel);
 
     const target = await this.getChannel(channel);
 
@@ -710,6 +726,7 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
   ): Promise<PostResponse[]> {
     const [commentPost] = postDetails;
     const channel = commentPost.settings.channel;
+    await this.assertChannelInGuild(id, channel);
 
     // Comments go into a thread hanging off the original message. A forum post
     // is already a thread, so only a text or announcement channel needs one
@@ -885,6 +902,13 @@ export class DiscordProvider extends SocialAbstract implements SocialProvider {
       return {
         type: 'retry',
         value: 'Rate limited by Discord',
+      };
+    }
+
+    if (body.includes('401: Unauthorized')) {
+      return {
+        type: 'bad-body',
+        value: 'Discord rejected the Studio bot token, reconnecting will not help',
       };
     }
 

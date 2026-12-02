@@ -33,19 +33,29 @@ import {
   AuthRateLimitGuard,
 } from '@gitroom/nestjs-libraries/throttler/auth.rate.limit.guard';
 import { FarcasterProvider } from '@gitroom/nestjs-libraries/integrations/social/farcaster.provider';
+import { AttributionService } from '@gitroom/nestjs-libraries/services/attribution/attribution.service';
 
 @ApiTags('Auth')
 @Controller('/auth')
 export class AuthController {
   constructor(
     private _authService: AuthService,
-    private _emailService: EmailService
+    private _emailService: EmailService,
+    private _attributionService: AttributionService
   ) {}
 
   @Get('/can-register')
   async canRegister() {
     return {
       register: await this._authService.canRegister(Provider.LOCAL as string),
+    };
+  }
+
+  // URL parameters the app keeps until sign-up for the attribution tools
+  @Get('/attribution')
+  attribution() {
+    return {
+      params: this._attributionService.queryParams(),
     };
   }
 
@@ -107,7 +117,7 @@ export class AuthController {
         register: true,
       });
     } catch (e: any) {
-      response.status(400).send(e.message);
+      response.status(400).type('text/plain').send(e.message);
     }
   }
 
@@ -159,7 +169,7 @@ export class AuthController {
         login: true,
       });
     } catch (e: any) {
-      response.status(400).send(e.message);
+      response.status(400).type('text/plain').send(e.message);
     }
   }
 
@@ -308,27 +318,56 @@ export class AuthController {
       return response.status(400).send('Invalid request');
     }
 
+    // Existing-user OAuth login: this path doesn't run routeAuth, so read the
+    // org invite cookie and join the org here too (when the invite is valid).
+    // See register/login for the same logic.
+    const getOrgFromCookie = this._authService.getOrgFromCookie(
+      req?.cookies?.org
+    );
+
     let exists: Awaited<ReturnType<AuthService['checkExists']>>;
     try {
       exists = await this._authService.checkExists(
         provider,
         code,
         redirect_uri,
-        !!this._authService.getOrgFromCookie(req?.cookies?.org),
-        state
+        !!getOrgFromCookie,
+        state,
+        getOrgFromCookie
       );
     } catch (e: any) {
       response.status(400).json({ error: e.message });
       return;
     }
 
-    const { jwt, token } = exists;
+    const { jwt, token, addedOrg } = exists;
 
     if (token) {
       return response.json({ token });
     }
 
     setAuthCookie(response, jwt);
+
+    // Joined a new org via the invite: tell the frontend to switch the active
+    // org to it (mirrors register/login). showorg is also a header so the
+    // NOT_SECURED setup, which can't set cross-site cookies, still works.
+    if (typeof addedOrg !== 'boolean' && addedOrg?.organizationId) {
+      response.cookie('showorg', addedOrg.organizationId, {
+        domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+        ...(!process.env.NOT_SECURED
+          ? {
+              secure: true,
+              httpOnly: true,
+              sameSite: 'none',
+            }
+          : {}),
+        expires: new Date(Date.now() + 1000 * 60 * 60 * 24 * 365),
+      });
+
+      if (process.env.NOT_SECURED) {
+        response.header('showorg', addedOrg.organizationId);
+      }
+    }
 
     response.header('reload', 'true');
 

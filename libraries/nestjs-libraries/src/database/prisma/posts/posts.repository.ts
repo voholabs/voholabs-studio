@@ -15,6 +15,7 @@ import weekOfYear from 'dayjs/plugin/weekOfYear';
 import isSameOrAfter from 'dayjs/plugin/isSameOrAfter';
 import utc from 'dayjs/plugin/utc';
 import { v4 as uuidv4 } from 'uuid';
+import { capitalize } from 'lodash';
 import { CreateTagDto } from '@gitroom/nestjs-libraries/dtos/posts/create.tag.dto';
 import { PLUS_WALLET_SELECT } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 
@@ -147,6 +148,18 @@ export class PostsRepository {
     });
   }
 
+  getPostState(id: string) {
+    return this._post.model.post.findUnique({
+      where: {
+        id,
+        deletedAt: null,
+      },
+      select: {
+        state: true,
+      },
+    });
+  }
+
   getOldPosts(orgId: string, date: string) {
     return this._post.model.post.findMany({
       where: {
@@ -271,10 +284,25 @@ export class PostsRepository {
   // bad_body failures whose message came from a provider handleErrors
   // mapping or a hand-written provider throw (unmapped API responses carry
   // the 'Unknown Error' placeholder instead). Internal debug strings (e.g.
-  // 'Refresh channel needed') and unmapped failures come out as null.
-  curatedError(error?: string | null): string | null {
+  // 'Refresh channel needed') and unmapped failures come out as null, except
+  // the two unconfirmed-post strings, which get the notification's text.
+  curatedError(
+    error?: string | null,
+    integration?: { providerIdentifier: string; name: string }
+  ): string | null {
     if (!error) {
       return null;
+    }
+    // the post may be live, but the platform never gave a final status
+    if (
+      error === 'Could not confirm the post status' ||
+      error === 'Could not publish after several attempts'
+    ) {
+      return `Your post was sent to ${capitalize(
+        integration?.providerIdentifier
+      )}, but we couldn't confirm it was published. Please check your ${
+        integration?.name
+      } account before posting again to avoid duplicates.`;
     }
     try {
       const parsed = JSON.parse(error);
@@ -325,116 +353,144 @@ export class PostsRepository {
     const startDate = dayjs.utc(query.startDate).toDate();
     const endDate = dayjs.utc(query.endDate).toDate();
 
-    const list = await this._post.model.post.findMany({
-      where: {
-        AND: [
-          {
-            OR: [
-              {
-                organizationId: orgId,
-              },
-            ],
-          },
-          {
-            OR: [
-              {
-                publishDate: {
-                  gte: startDate,
-                  lte: endDate,
-                },
-              },
-              {
-                intervalInDays: {
-                  not: null,
-                },
-              },
-            ],
-          },
-        ],
-        integration: {
-          deletedAt: null,
-          organizationId: orgId,
-          ...(query.customer ? { customerId: query.customer } : {}),
-        },
-        deletedAt: null,
-        parentPostId: null,
-      },
-      select: {
-        id: true,
-        content: true,
-        publishDate: true,
-        releaseURL: true,
-        releaseId: true,
-        state: true,
-        error: true,
-        intervalInDays: true,
-        group: true,
-        creationMethod: true,
-        reviewed: true,
-        // Off by default: the calendar renders thousands of these and these
-        // two are the heaviest fields on the row. Only the callers that need
-        // to know what is attached, or how the post is configured, ask.
-        ...(options?.includeMedia ? { image: true } : {}),
-        ...(options?.includeSettings ? { settings: true } : {}),
-        ...(options?.includeThread
-          ? {
-              childrenPost: {
-                where: { deletedAt: null },
-                select: threadSelect(THREAD_DEPTH),
-              },
-            }
-          : {}),
-        tags: {
-          where: {
-            tag: {
-              deletedAt: null,
+    const whereBase = {
+      AND: [
+        {
+          OR: [
+            {
+              organizationId: orgId,
             },
-          },
-          select: {
-            tag: true,
+          ],
+        },
+      ],
+      integration: {
+        deletedAt: null as any,
+        organizationId: orgId,
+        ...(query.customer ? { customerId: query.customer } : {}),
+      },
+      deletedAt: null as Date | null,
+      parentPostId: null as string | null,
+    };
+
+    const select = {
+      id: true,
+      content: true,
+      publishDate: true,
+      releaseURL: true,
+      releaseId: true,
+      state: true,
+      error: true,
+      intervalInDays: true,
+      group: true,
+      creationMethod: true,
+      reviewed: true,
+      // Off by default: the calendar renders thousands of these and these
+      // two are the heaviest fields on the row. Only the callers that need
+      // to know what is attached, or how the post is configured, ask.
+      ...(options?.includeMedia ? { image: true } : {}),
+      ...(options?.includeSettings ? { settings: true } : {}),
+      ...(options?.includeThread
+        ? {
+            childrenPost: {
+              where: { deletedAt: null },
+              select: threadSelect(THREAD_DEPTH),
+            },
+          }
+        : {}),
+      tags: {
+        where: {
+          tag: {
+            deletedAt: null as Date | null,
           },
         },
-        integration: {
-          select: {
-            id: true,
-            providerIdentifier: true,
-            name: true,
-            picture: true,
-          },
+        select: {
+          tag: true,
         },
       },
-    });
+      integration: {
+        select: {
+          id: true,
+          providerIdentifier: true,
+          name: true,
+          picture: true,
+        },
+      },
+    };
 
-    return list
-      // The raw failure only for the callers that ask for it, the curated
-      // message (or null) for everyone else.
-      .map((post) => ({
-        ...post,
+    // The posts of the range and the repeating posts are loaded separately: as
+    // one query ("in the range OR repeating") PostgreSQL can't use the
+    // [organizationId, publishDate] index and reads every post of the
+    // organization from disk, whatever the range is.
+    const [inRange, repeating] = await Promise.all([
+      this._post.model.post.findMany({
+        where: {
+          ...whereBase,
+          publishDate: {
+            gte: startDate,
+            lte: endDate,
+          },
+          intervalInDays: null,
+        },
+        select,
+      }),
+      this._post.model.post.findMany({
+        where: {
+          ...whereBase,
+          intervalInDays: {
+            not: null,
+          },
+        },
+        select,
+      }),
+    ]);
+
+    const list: any[] = [...inRange, ...repeating];
+
+    // This runs on the request thread, so keep it linear: push into one array
+    // (spreading the accumulator on every post was quadratic and blocked the
+    // event loop for seconds on large orgs), and expand repeating posts only
+    // inside [startDate, endDate] instead of from their first publish date.
+    const rangeStart = dayjs.utc(startDate);
+    const rangeEnd = dayjs.utc(endDate);
+    const result: any[] = [];
+
+    for (const row of list) {
+      const post = {
+        ...row,
+        // The raw failure only for the callers that ask for it, the curated
+        // message (or null) for everyone else. The stored error stays on the
+        // row after a retry succeeds.
         error: options?.includeError
-          ? post.error
-          : this.curatedError(post.error),
-      }))
-      .reduce((all, post) => {
-      if (!post.intervalInDays) {
-        return [...all, post];
+          ? row.error
+          : row.state === 'ERROR'
+          ? this.curatedError(row.error, row.integration)
+          : null,
+      };
+      if (!post.intervalInDays || post.intervalInDays < 1) {
+        result.push(post);
+        continue;
       }
 
-      const addMorePosts = [];
-      let startingDate = dayjs.utc(post.publishDate);
-      while (dayjs.utc(endDate).isSameOrAfter(startingDate)) {
-        if (dayjs(startingDate).isSameOrAfter(dayjs.utc(post.publishDate))) {
-          addMorePosts.push({
-            ...post,
-            publishDate: startingDate.toDate(),
-            actualDate: post.publishDate,
-          });
-        }
-
-        startingDate = startingDate.add(post.intervalInDays, 'days');
+      const firstDate = dayjs.utc(post.publishDate);
+      let occurrence = firstDate;
+      if (rangeStart.isAfter(firstDate)) {
+        const skip = Math.ceil(
+          rangeStart.diff(firstDate, 'day', true) / post.intervalInDays
+        );
+        occurrence = firstDate.add(skip * post.intervalInDays, 'day');
       }
 
-      return [...all, ...addMorePosts];
-    }, [] as any[]);
+      while (!occurrence.isAfter(rangeEnd)) {
+        result.push({
+          ...post,
+          publishDate: occurrence.toDate(),
+          actualDate: post.publishDate,
+        });
+        occurrence = occurrence.add(post.intervalInDays, 'day');
+      }
+    }
+
+    return result;
   }
 
   async getPostsList(
@@ -954,6 +1010,19 @@ export class PostsRepository {
     });
   }
 
+  countPostsOfOtherOrganizations(orgId: string, ids: string[]) {
+    return this._post.model.post.count({
+      where: {
+        organizationId: {
+          not: orgId,
+        },
+        id: {
+          in: ids,
+        },
+      },
+    });
+  }
+
   async createOrUpdatePost(
     state: 'draft' | 'schedule' | 'now' | 'update',
     orgId: string,
@@ -1000,6 +1069,12 @@ export class PostsRepository {
         : undefined;
 
     for (const value of body.value) {
+      // only the first post of the thread is commented on, it carries the
+      // automation. Left as it is when the caller doesn't send one.
+      const automation =
+        !posts.length && body.automationId !== undefined
+          ? { automationId: body.automationId || null }
+          : {};
       const updateData = (type: 'create' | 'update') => ({
         publishDate: dayjs(date).toDate(),
         integration: {
@@ -1041,6 +1116,7 @@ export class PostsRepository {
             }),
         image: JSON.stringify(value.image),
         settings: JSON.stringify(body.settings),
+        ...automation,
         organization: {
           connect: {
             id: orgId,
@@ -1568,6 +1644,45 @@ export class PostsRepository {
       },
       take: 1,
       select,
+    });
+  }
+
+  // The channel's latest published posts that are linked to their post on
+  // the platform, newest first
+  async getPublishedPostsByIntegration(
+    orgId: string,
+    integrationId: string,
+    since: Date,
+    take: number
+  ) {
+    return this._post.model.post.findMany({
+      where: {
+        organizationId: orgId,
+        integrationId,
+        state: 'PUBLISHED',
+        publishDate: {
+          gte: since,
+        },
+        deletedAt: null,
+        parentPostId: null,
+        releaseId: {
+          not: null,
+        },
+        NOT: {
+          releaseId: 'missing',
+        },
+      },
+      orderBy: {
+        publishDate: 'desc',
+      },
+      take,
+      select: {
+        id: true,
+        content: true,
+        image: true,
+        publishDate: true,
+        releaseURL: true,
+      },
     });
   }
 

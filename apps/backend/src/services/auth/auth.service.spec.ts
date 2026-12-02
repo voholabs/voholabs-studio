@@ -87,7 +87,8 @@ const make = (opts: { provider?: any; organizations?: any } = {}) => {
     users as any,
     (opts.organizations || {}) as any,
     email as any,
-    providers as any
+    providers as any,
+    { lead: jest.fn(() => Promise.resolve()) } as any
   );
   return { service, users, email, user };
 };

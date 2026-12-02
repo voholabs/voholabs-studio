@@ -55,6 +55,15 @@ export class InfiniteWorkflowRegister implements OnModuleInit {
           });
       } catch (err) {}
 
+      try {
+        await this._temporalService.client
+          ?.getRawClient()
+          ?.workflow?.start('automationCleanupWorkflow', {
+            workflowId: 'automation-cleanup-workflow',
+            taskQueue: 'main',
+          });
+      } catch (err) {}
+
       // Hourly wallet jobs (storage month pass, short-forecast notices,
       // reconciliation).
       await this.startWalletHousekeeping();

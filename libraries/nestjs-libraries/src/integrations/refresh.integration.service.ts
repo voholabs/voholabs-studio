@@ -64,7 +64,10 @@ export class RefreshIntegrationService {
 
       await this._integrationService.createOrUpdateIntegration(
         undefined,
-        !!socialProvider.oneTimeToken,
+        // a root that is a page id (older channels) names no login: other
+        // organizations' channels of that page can belong to other logins
+        !!socialProvider.oneTimeToken &&
+          !socialProvider.isPageId?.(latest.rootInternalId || ''),
         latest.organizationId,
         latest.name,
         latest.picture!,
@@ -73,7 +76,15 @@ export class RefreshIntegrationService {
         latest.providerIdentifier,
         refresh.accessToken,
         refresh.refreshToken,
-        refresh.expiresIn
+        refresh.expiresIn,
+        undefined,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        // stored only if no reconnect moved the channel meanwhile
+        latest.rootInternalId
       );
 
       return refresh;
@@ -156,12 +167,13 @@ export class RefreshIntegrationService {
     }
 
     if (!refresh || !refresh.accessToken) {
-      if (refreshError) {
-        console.error(
-          `Could not refresh ${integration.providerIdentifier} integration ${integration.id}`,
-          refreshError?.response?.data || refreshError?.message || refreshError
-        );
-      }
+      console.error(
+        `Could not refresh ${integration.providerIdentifier} integration ${integration.id}`,
+        refreshError?.response?.data ||
+          refreshError?.message ||
+          refreshError ||
+          'no access token returned'
+      );
 
       // the platform is having a moment, the refresh token itself is fine:
       // this attempt fails, but the channel stays connected
@@ -173,16 +185,21 @@ export class RefreshIntegrationService {
       // the user, and refreshNeeded sets the same flag disconnectChannel
       // would — calling disconnectChannel here sent a second, cause-less
       // copy of the same email for every failed refresh.
-      await this._integrationService.refreshNeeded(
+      // A channel that is already flagged keeps failing on every later
+      // refresh attempt (e.g. hourly analytics polling of an expired token),
+      // so only the attempt that flagged it notifies.
+      const flagged = await this._integrationService.refreshNeeded(
         integration.organizationId,
         integration.id
       );
 
-      await this._integrationService.informAboutRefreshError(
-        integration.organizationId,
-        integration,
-        socialProvider.refreshErrorMessage?.(refreshError) || cause
-      );
+      if (flagged) {
+        await this._integrationService.informAboutRefreshError(
+          integration.organizationId,
+          integration,
+          socialProvider.refreshErrorMessage?.(refreshError) || cause
+        );
+      }
 
       return false;
     }

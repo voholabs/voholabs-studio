@@ -22,6 +22,7 @@ export enum Sections {
   SKILLS = 'skills',
   // Flows (the library and My flows): open on a paid plan, or with Plus.
   FLOWS = 'flows',
+  AUTOMATIONS = 'automations',
 }
 
 export enum AuthorizationActions {

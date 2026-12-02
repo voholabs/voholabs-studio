@@ -212,6 +212,10 @@ export class LinkedinPageProvider
       )
     ).json();
 
+    if (!data?.id) {
+      throw new Error('Invalid LinkedIn page');
+    }
+
     return {
       id: data.id,
       name: data.localizedName,

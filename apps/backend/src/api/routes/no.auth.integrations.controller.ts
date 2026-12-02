@@ -386,7 +386,10 @@ export class NoAuthIntegrationsController {
     const createUpdate =
       await this._integrationService.createOrUpdateIntegration(
         additionalSettings,
-        !!integrationProvider.oneTimeToken,
+        // tokens are shared by login, never by a page id: a page has several
+        // administrators, each with a login of their own
+        !!integrationProvider.oneTimeToken &&
+          !integrationProvider.isPageId?.(String(reconnectedBy || id)),
         org.id,
         validName.trim(),
         picture,

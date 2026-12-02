@@ -1769,10 +1769,10 @@ export class XProvider extends SocialAbstract implements SocialProvider {
 
     // A page can hold fewer than 100 posts while more follow (replies and
     // reposts are filtered out of it), so page until there is no next_token.
-    // X keeps the latest 3,200 posts of a timeline: 32 pages at most.
+    // Every post read is billed, so a view stops at 5 pages (500 posts).
     return [
       ...list,
-      ...(tweets.meta.next_token && page < 32
+      ...(tweets.meta.next_token && page < 4
         ? await this.loadAllTweets(
             client,
             id,

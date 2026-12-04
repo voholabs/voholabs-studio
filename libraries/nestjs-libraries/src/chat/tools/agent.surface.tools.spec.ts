@@ -176,6 +176,9 @@ describe('editPostTool wallet cost', () => {
       paidForGroup: jest.fn(async () => paid.shift()),
       postActionKey: jest.fn(async () => 'x.post'),
       price: jest.fn(async () => ({ price: 150, action: {} })),
+      postContentsPrice: jest.fn(async () => [
+        { actionKey: 'x.post', price: 150 },
+      ]),
     };
     const tool = new PostsEditTool(
       postsService as any,

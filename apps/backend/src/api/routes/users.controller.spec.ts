@@ -46,6 +46,7 @@ const self = async (
   const walletService = {
     access: jest.fn(async () => ({ open: false, plus: !!wallet })),
     settings: jest.fn(async () => settings),
+    includedPostProviders: jest.fn(async () => [] as string[]),
   };
   const controller = new UsersController(
     {} as any,

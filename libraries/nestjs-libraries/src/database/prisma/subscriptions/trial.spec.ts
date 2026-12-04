@@ -11,6 +11,7 @@ import {
   cardNeededFrom,
   hasAccess,
   isActiveSubscription,
+  isPaidBasePlan,
   isPaywallOpenPath,
   isTrialSubscription,
   isWindowSubscription,
@@ -243,6 +244,25 @@ describe('planStateOf', () => {
       planStateOf({ subscription: row({ subscriptionTier: 'BASE', cancelAt: future() }), wallet: plus() })
     ).toBe('plus');
     expect(planStateOf({ subscription: row({ cancelAt: past() }), wallet: plus() })).toBe('plus');
+  });
+
+  it('tells the paid base plan apart for its included posts, from the row alone', () => {
+    const paid = row({ subscriptionTier: 'BASE', provider: BASE_PROVIDER, cancelAt: future() });
+    expect(isPaidBasePlan(paid)).toBe(true);
+    process.env.PAYWALL_ENFORCED = 'true';
+    expect(isPaidBasePlan(paid)).toBe(true);
+    for (const other of [
+      undefined,
+      row({ subscriptionTier: 'TRIAL', provider: BASE_PROVIDER, cancelAt: future() }),
+      row({ subscriptionTier: 'BASE', cancelAt: future() }),
+      row({ subscriptionTier: 'BASE', provider: BASE_WINDOW_PROVIDER, cancelAt: future() }),
+      row({ subscriptionTier: 'BASE', provider: BASE_PROVIDER, cancelAt: null }),
+      row({ subscriptionTier: 'BASE', provider: BASE_PROVIDER, cancelAt: past() }),
+      row({ cancelAt: null }),
+      row({ identifier: 'apex-stripe', cancelAt: future() }),
+    ]) {
+      expect(isPaidBasePlan(other)).toBe(false);
+    }
   });
 
   it('reads no row as none when billing is on', () => {

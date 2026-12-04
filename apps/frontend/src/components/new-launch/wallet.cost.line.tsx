@@ -209,6 +209,17 @@ export const WalletCostLine: FC<{
   }
 
   const { estimate } = cost;
+  // Posts the paid plan still includes this month cost nothing.
+  const included = estimate.items.filter((i) => i.included).length;
+  if (included > 0 && included === estimate.items.length) {
+    return (
+      <div className={className}>
+        <div className="text-[13px] text-textItemBlur">
+          {t('wallet_included_in_plan', 'Included in your plan')}
+        </div>
+      </div>
+    );
+  }
   const link = estimate.items.some((i) => /_link$/.test(i.actionKey));
   // The (i) explains each priced provider from its price rows.
   const explain = cost.priced
@@ -279,6 +290,16 @@ export const WalletCostLine: FC<{
             <span className="text-textItemBlur">
               {' '}
               {t('wallet_contains_link', '(contains a link)')}
+            </span>
+          )}
+          {included > 0 && (
+            <span className="text-textItemBlur">
+              {' '}
+              {t(
+                'wallet_some_included_in_plan',
+                '({{count}} included in your plan)',
+                { count: included }
+              )}
             </span>
           )}
         </span>

@@ -143,6 +143,8 @@ const fakeDb = () => {
       upsert: async ({ create }: { create: Row }) => create,
       findUnique: async () => null,
     },
+    // No subscription row: the plan includes no posts.
+    organization: { findUnique: async () => null },
     billableAction: {
       findMany: async () => [
         action('x.post', 15000),

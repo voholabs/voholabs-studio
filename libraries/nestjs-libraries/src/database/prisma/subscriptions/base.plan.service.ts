@@ -3,6 +3,7 @@ import { createHash } from 'crypto';
 import Stripe from 'stripe';
 import {
   BASE,
+  PostAllowanceUsage,
   WalletService,
 } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.service';
 import {
@@ -74,6 +75,15 @@ export interface BasePlanOffer {
   trialDays: number;
   // The caps while the trial runs.
   trialLimits: { channels: number; postsPerMonth: number };
+  // Posts the paid plan includes each month on the channels charged per post
+  // (`providers`, e.g. x), and how many of them may carry a link. Past them
+  // each post is paid from the wallet. Null when no channel is charged per
+  // post.
+  includedPosts: {
+    providers: string[];
+    postsPerMonth: number;
+    linkPostsPerMonth: number;
+  } | null;
 }
 
 export interface BasePlanSubscriptionState {
@@ -105,6 +115,9 @@ export interface BasePlanState {
   // is held back to a later moment (WINDOW_CARD_REQUIRED_FROM). Null
   // otherwise.
   cardNeededFrom: string | null;
+  // What the posts the paid plan includes have used this month, per channel
+  // charged per post. Empty when the plan includes none.
+  includedPostsUsed: PostAllowanceUsage[];
 }
 
 export interface BasePlanSyncResult {
@@ -274,11 +287,27 @@ export class BasePlanService {
           channels: trialMaxChannels(),
           postsPerMonth: trialPostsPerMonth(),
         },
+        includedPosts: await this.includedPostsOffer(),
       };
     } catch (err) {
       this._logger.error(`Base plan offer could not be read: ${errorText(err)}`);
       return null;
     }
+  }
+
+  // The posts the paid plan includes, for the offer.
+  private async includedPostsOffer(): Promise<BasePlanOffer['includedPosts']> {
+    const [providers, limits] = await Promise.all([
+      this._wallet.postProviders(),
+      this._wallet.includedPostLimits(),
+    ]);
+    return providers.length
+      ? {
+          providers,
+          postsPerMonth: limits.posts,
+          linkPostsPerMonth: limits.linkPosts,
+        }
+      : null;
   }
 
   // How long a trial or a paid span stays open past its end at Stripe.
@@ -431,6 +460,16 @@ export class BasePlanService {
       windowSubscribed,
       firstChargeAt: chargeAt ? chargeAt.toISOString() : null,
       cardNeededFrom: cardFrom ? cardFrom.toISOString() : null,
+      includedPostsUsed: await this._wallet
+        .postAllowanceUsage(organizationId)
+        .catch((err): PostAllowanceUsage[] => {
+          this._logger.error(
+            `Included posts of ${organizationId} could not be read: ${errorText(
+              err
+            )}`
+          );
+          return [];
+        }),
     };
   }
 

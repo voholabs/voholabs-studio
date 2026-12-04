@@ -1247,12 +1247,15 @@ export class IntegrationService {
   }
 
   // X is locked on the free plan. A paid plan opens it, and so
-  // does a wallet top-up for a provider the wallet charges for.
+  // does a wallet top-up for a provider the wallet charges for, or a plan
+  // that includes posts to it (WalletService.postAllowance; what is past
+  // them is checked as the posts are scheduled).
   async canUseProvider(orgId: string, identifier: string) {
     return (
       !providerNeedsPaidPlan(identifier) ||
       (await this.organizationHasPaidPlan(orgId)) ||
-      (await this._walletService.unlocksProvider(orgId, identifier))
+      (await this._walletService.unlocksProvider(orgId, identifier)) ||
+      (await this._walletService.includesPosts(orgId, identifier))
     );
   }
 

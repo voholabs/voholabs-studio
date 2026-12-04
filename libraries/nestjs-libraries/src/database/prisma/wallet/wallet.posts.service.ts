@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import {
+  EstimateItem,
+  includedPostsUsedMessage,
   InsufficientCreditsError,
+  plusRequired,
+  PostAllowance,
   postChargeKey,
   postWasSent,
   walletPaymentRequired,
@@ -9,6 +13,7 @@ import {
 import { WalletBillingService } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.billing.service';
 import {
   ChargePostRow,
+  PlanAllowanceUsedError,
   SettleItem,
   WalletRepository,
 } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.repository';
@@ -20,7 +25,9 @@ import {
 // to draft or failing to send gives the credits back, part by part, for
 // whatever was not sent. Publishing reuses the charge (the same chargeKey),
 // so a post is never paid twice, and a post queued before this existed is
-// simply charged when it publishes, as before.
+// simply charged when it publishes, as before. On the paid plan the posts it
+// includes each month (WalletService.postAllowance) are charged at 0, and
+// only those past it are paid from the wallet.
 
 export const notEnoughCreditsToScheduleMessage = () =>
   'Not scheduled: there are not enough credits in your wallet for this post. Top up (or turn on automatic top-up), then schedule it again.';
@@ -56,10 +63,14 @@ export class WalletPostsService {
   ) {}
 
   // The providers this workspace pays per post for, or an empty set when it
-  // does not pay from its wallet (no wallet, free, frozen or a paid plan).
-  private async chargedProviders(organizationId: string) {
+  // does not pay from its wallet (no wallet, free, frozen or a paid plan) and
+  // its plan includes no posts.
+  private async chargedProviders(
+    organizationId: string,
+    allowance?: PostAllowance
+  ) {
     if (!(await this._wallet.paysFromWallet(organizationId))) {
-      return new Set<string>();
+      return new Set<string>(allowance?.providers || []);
     }
     return new Set(await this._wallet.postProviders());
   }
@@ -67,6 +78,7 @@ export class WalletPostsService {
   // What a post should be charged as now, or null when it should not be.
   private async desiredCharge(
     charged: Set<string>,
+    allowance: PostAllowance | undefined,
     identifier: string,
     content: string,
     reference: string
@@ -85,6 +97,7 @@ export class WalletPostsService {
       description: priced.action.name,
       reference,
       free: this._wallet.freeAllowance(priced.action),
+      plan: this._wallet.planAllowanceFor(allowance, actionKey),
     };
   }
 
@@ -97,9 +110,12 @@ export class WalletPostsService {
       refundOnly?: boolean;
     }
   ) {
+    const allowance = options.refundOnly
+      ? undefined
+      : await this._wallet.postAllowance(organizationId);
     const charged = options.refundOnly
       ? new Set<string>()
-      : await this.chargedProviders(organizationId);
+      : await this.chargedProviders(organizationId, allowance);
     const mainState = new Map<string, string>();
     for (const row of rows) {
       if (!row.deletedAt && !row.parentPostId) {
@@ -118,6 +134,7 @@ export class WalletPostsService {
         !row.deletedAt && state === 'QUEUE'
           ? await this.desiredCharge(
               charged,
+              allowance,
               row.integration?.providerIdentifier || '',
               row.content,
               row.id
@@ -130,6 +147,14 @@ export class WalletPostsService {
       });
     }
     return items;
+  }
+
+  // Refuses a post past the paid plan's included posts that the wallet does
+  // not pay for: Plus pays for more.
+  private allowanceUsed(actionKey: string) {
+    return plusRequired(
+      includedPostsUsedMessage(providerOf(actionKey.split('.')[0]))
+    );
   }
 
   // Applies the plan; a short balance is topped up automatically when that
@@ -152,6 +177,9 @@ export class WalletPostsService {
         reason
       );
     } catch (err) {
+      if (err instanceof PlanAllowanceUsedError) {
+        throw this.allowanceUsed(err.actionKey);
+      }
       if (!(err instanceof InsufficientCreditsError)) {
         throw err;
       }
@@ -187,7 +215,11 @@ export class WalletPostsService {
       refundOnly?: boolean;
     }
   ) {
-    if (!groups.length || !(await this._wallet.getWallet(organizationId))) {
+    if (
+      !groups.length ||
+      (!(await this._wallet.getWallet(organizationId)) &&
+        !(await this._wallet.postAllowance(organizationId)))
+    ) {
       return [];
     }
     const rows = await this._repository.postsInGroups(organizationId, groups);
@@ -216,17 +248,25 @@ export class WalletPostsService {
 
   // Before anything is saved: refuses (402) a save that schedules more than
   // the balance covers, after topping up automatically when that can cover
-  // it. What an edited group already paid counts towards its new price.
+  // it, or more posts than the paid plan still includes where the wallet does
+  // not pay for the rest. What an edited group already paid counts towards
+  // its new price. The settle that follows the save decides for good.
   async assertCanSchedule(organizationId: string, plans: SchedulePlan[]) {
-    if (!plans.length || !(await this._wallet.getWallet(organizationId))) {
+    if (!plans.length) {
       return;
     }
-    const charged = await this.chargedProviders(organizationId);
+    const allowance = await this._wallet.postAllowance(organizationId);
+    if (!allowance && !(await this._wallet.getWallet(organizationId))) {
+      return;
+    }
+    const charged = await this.chargedProviders(organizationId, allowance);
     if (!plans.some((p) => charged.has(providerOf(p.identifier)))) {
       return;
     }
 
     let net = 0;
+    // Included posts priced so far, so two plans do not count the same one.
+    const taken: EstimateItem[] = [];
     for (const plan of plans) {
       const rows = plan.group
         ? await this._repository.postsInGroups(organizationId, [plan.group])
@@ -236,18 +276,25 @@ export class WalletPostsService {
       const scheduled =
         plan.scheduled === 'keep' ? main?.state === 'QUEUE' : plan.scheduled;
 
-      if (scheduled) {
-        for (const value of plan.values) {
-          if (value.id && sent.has(value.id)) {
-            continue;
+      if (scheduled && charged.has(providerOf(plan.identifier))) {
+        const items = await this._wallet.postContentsPrice(
+          organizationId,
+          plan.identifier,
+          plan.values
+            .filter((value) => !value.id || !sent.has(value.id))
+            .map((value) => value.content),
+          { group: plan.group, taken }
+        );
+        taken.push(...items);
+        for (const item of items) {
+          if (
+            !item.included &&
+            this._wallet.planAllowanceFor(allowance, item.actionKey)
+              ?.walletPays === false
+          ) {
+            throw this.allowanceUsed(item.actionKey);
           }
-          const charge = await this.desiredCharge(
-            charged,
-            plan.identifier,
-            value.content,
-            value.id || ''
-          );
-          net += charge?.unitPrice || 0;
+          net += item.price;
         }
       }
       const standing = await this._repository.standingCharges(

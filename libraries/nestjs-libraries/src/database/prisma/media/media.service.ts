@@ -114,6 +114,10 @@ export class MediaService {
     return this._mediaRepository.deleteMedia(org, id);
   }
 
+  getMediaByIdForOrg(org: string, id: string) {
+    return this._mediaRepository.getMediaByIdForOrg(org, id);
+  }
+
   getMediaById(id: string) {
     return this._mediaRepository.getMediaById(id);
   }

@@ -191,6 +191,17 @@ describe('social sign-in', () => {
     getUser: jest.fn(async () => ({ id: 'p-1', email: 'a@b.co' })),
   });
 
+  it('answers 400 when the provider cannot build a link', async () => {
+    const p = provider();
+    p.generateLink.mockImplementation(() => {
+      throw new Error('not configured');
+    });
+    const { service } = make({ provider: p });
+    await expect(service.oauthLink('GITHUB')).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+
   it('requires the state from our own login link, once', async () => {
     const p = provider();
     const { service } = make({ provider: p });

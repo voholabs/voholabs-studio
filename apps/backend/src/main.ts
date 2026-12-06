@@ -44,7 +44,12 @@ async function start() {
       ],
       origin: [
         process.env.FRONTEND_URL,
-        'http://localhost:6274',
+        // the MCP inspector, for local development only
+        ...(['localhost', '127.0.0.1'].includes(
+          new URL(process.env.FRONTEND_URL || 'http://invalid').hostname
+        )
+          ? ['http://localhost:6274']
+          : []),
         ...(process.env.MAIN_URL ? [process.env.MAIN_URL] : []),
         // Optional: the Canva app calls the public API from its iframe origin
         // (browsers send it lowercase, e.g. https://app-aabbcc.canva-apps.com)
@@ -93,7 +98,9 @@ async function start() {
   app.useGlobalFilters(new PostValidationExceptionFilter());
   app.useGlobalFilters(new HttpExceptionFilter());
 
-  loadSwagger(app);
+  if (process.env.ENABLE_SWAGGER === 'true') {
+    loadSwagger(app);
+  }
 
   const port = process.env.PORT || 3000;
 

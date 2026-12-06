@@ -155,6 +155,15 @@ export class MediaRepository {
     });
   }
 
+  getMediaByIdForOrg(org: string, id: string) {
+    return this._media.model.media.findFirst({
+      where: {
+        id,
+        organizationId: org,
+      },
+    });
+  }
+
   /**
    * Look media up by id or by path, always inside one organization.
    *

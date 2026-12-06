@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { Provider } from '@prisma/client';
 import { AuthProviderAbstract } from '@gitroom/backend/services/auth/providers.interface';
@@ -29,7 +29,7 @@ export class AuthProviderManager {
     );
 
     if (!found) {
-      throw new Error(`Auth provider ${provider} not found`);
+      throw new BadRequestException(`Auth provider ${provider} not found`);
     }
 
     return this._moduleRef.get(found.target, { strict: false });

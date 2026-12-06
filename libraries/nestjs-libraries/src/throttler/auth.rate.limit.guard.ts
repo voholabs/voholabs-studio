@@ -42,6 +42,7 @@ const HOUR = 60 * MINUTE;
 export const AuthLimits = {
   login: [
     { name: 'ip-email', limit: 10, windowSeconds: 15 * MINUTE, by: 'ip+email' },
+    { name: 'email', limit: 20, windowSeconds: 15 * MINUTE, by: 'email' },
     { name: 'ip', limit: 100, windowSeconds: 15 * MINUTE, by: 'ip' },
   ],
   forgot: [

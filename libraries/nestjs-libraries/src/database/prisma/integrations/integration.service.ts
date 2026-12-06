@@ -286,7 +286,9 @@ export class IntegrationService {
   // The permissions a channel has: the ones it was connected with, or for
   // channels connected before they were saved, the required ones (a connect
   // without them fails)
-  getGrantedScopes(integration: Pick<Integration, 'scopes' | 'providerIdentifier'>) {
+  getGrantedScopes(
+    integration: Pick<Integration, 'scopes' | 'providerIdentifier'>
+  ) {
     try {
       const scopes = JSON.parse(integration.scopes || 'null');
       if (Array.isArray(scopes)) {
@@ -303,7 +305,14 @@ export class IntegrationService {
     );
   }
 
-  updateIntegrationGroup(org: string, id: string, group: string) {
+  async updateIntegrationGroup(org: string, id: string, group: string) {
+    if (
+      group &&
+      !(await this._integrationRepository.getCustomerById(org, group))
+    ) {
+      throw new HttpException('Group not found', HttpStatus.NOT_FOUND);
+    }
+
     return this._integrationRepository.updateIntegrationGroup(org, id, group);
   }
 
@@ -493,10 +502,11 @@ export class IntegrationService {
     newProvider: string,
     auth: { id: string; username: string }
   ) {
-    const existing = await this._integrationRepository.getIntegrationByInternalId(
-      org,
-      oldInternalId
-    );
+    const existing =
+      await this._integrationRepository.getIntegrationByInternalId(
+        org,
+        oldInternalId
+      );
 
     if (
       !existing ||
@@ -836,7 +846,10 @@ export class IntegrationService {
         .includes(integration) ||
       this._integrationManager.isHiddenProvider(integration)
     ) {
-      throw new HttpException('Integration not allowed', HttpStatus.BAD_REQUEST);
+      throw new HttpException(
+        'Integration not allowed',
+        HttpStatus.BAD_REQUEST
+      );
     }
 
     if (
@@ -1342,9 +1355,9 @@ export class IntegrationService {
     } catch (err) {
       if (err instanceof InsufficientCreditsError) {
         console.warn(
-          `[wallet] ${apiNeedsCreditsMessage(params.identifier)} (organization ${
-            params.orgId
-          }, ${params.chargeKey})`
+          `[wallet] ${apiNeedsCreditsMessage(
+            params.identifier
+          )} (organization ${params.orgId}, ${params.chargeKey})`
         );
       } else {
         console.error(
@@ -1429,10 +1442,7 @@ export class IntegrationService {
     if (!query) {
       return [];
     }
-    const known = await this.getMentions(
-      integration.providerIdentifier,
-      query
-    );
+    const known = await this.getMentions(integration.providerIdentifier, query);
     if (
       known.some(
         (m) => (m.username || '').toLowerCase() === query.toLowerCase()
@@ -1891,13 +1901,15 @@ export class IntegrationService {
       orgId,
       integrationId
     );
-    if (integration) {
-      await this.assertCanSetPlug(
-        orgId,
-        integration.providerIdentifier,
-        body.func
-      );
+    if (!integration) {
+      throw new HttpException('Integration not found', HttpStatus.NOT_FOUND);
     }
+
+    await this.assertCanSetPlug(
+      orgId,
+      integration.providerIdentifier,
+      body.func
+    );
 
     const { activated } = await this._integrationRepository.createOrUpdatePlug(
       orgId,

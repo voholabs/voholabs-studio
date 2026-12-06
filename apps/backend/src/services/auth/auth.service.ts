@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { Provider, User } from '@prisma/client';
 import {
   termsRequiredMessage,
@@ -475,8 +475,19 @@ export class AuthService {
 
   async oauthLink(provider: string, query?: any) {
     const providerInstance = this._providerManager.getProvider(provider);
+    // A provider that is not set up on this instance cannot build a link.
+    const link = async (...args: Parameters<typeof providerInstance.generateLink>) => {
+      try {
+        return await providerInstance.generateLink(...args);
+      } catch (err) {
+        throw new BadRequestException(
+          `Auth provider ${provider} is not available`
+        );
+      }
+    };
+
     if (!providerInstance.requiresState) {
-      return providerInstance.generateLink(query);
+      return link(query);
     }
 
     // `login_` first: see GoogleProvider.generateLink.
@@ -487,7 +498,7 @@ export class AuthService {
       'EX',
       OAUTH_STATE_TTL_SECONDS
     );
-    return providerInstance.generateLink({ ...(query || {}), state }, state);
+    return link({ ...(query || {}), state }, state);
   }
 
   // One use only, and only for the provider it was issued for.

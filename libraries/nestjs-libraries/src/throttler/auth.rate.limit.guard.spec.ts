@@ -127,6 +127,23 @@ describe('AuthRateLimitGuard', () => {
     ).toBe(true);
   });
 
+  it('caps one email across many IPs', async () => {
+    for (let i = 0; i < 20; i++) {
+      expect(
+        await attempt(AuthLimits.login, {
+          headers: { 'cf-connecting-ip': `7.7.7.${i}` },
+          body: { email: 'target@b.co' },
+        })
+      ).toBe(true);
+    }
+    expect(
+      await attempt(AuthLimits.login, {
+        headers: { 'cf-connecting-ip': '7.7.8.1' },
+        body: { email: 'Target@b.co' },
+      })
+    ).toBe(429);
+  });
+
   it('caps one IP across many emails', async () => {
     for (let i = 0; i < 100; i++) {
       expect(

@@ -113,12 +113,18 @@ export class PublicController {
 
   @Get(`/posts/:id`)
   async getPreview(@Param('id') id: string) {
-    // the batch only links the posts in the dashboard, it stays out of the
-    // public preview
+    // only what the preview page shows goes out: the batch links the posts in
+    // the dashboard and the rest of the row (settings, release data) is not
+    // part of the page
     return Promise.all(
       (await this._postsService.getPostsRecursively(id, true)).map(
-        async ({ childrenPost, batchId, automationId, ...p }) => ({
-          ...p,
+        async (p) => ({
+          id: p.id,
+          organizationId: p.organizationId,
+          publishDate: p.publishDate,
+          content: p.content,
+          image: p.image,
+          creationMethod: p.creationMethod,
           // The account alone does not say where the post lands: a Discord
           // connection is a whole server, and this is the channel within it.
           target: await this._postsService.describeTarget(p.integration, p.settings),

@@ -954,6 +954,16 @@ export class PostsService {
     });
   }
 
+  private async loadMedia(mediaId: string, orgId?: string) {
+    const media = orgId
+      ? await this._mediaService.getMediaByIdForOrg(orgId, mediaId)
+      : await this._mediaService.getMediaById(mediaId);
+    if (!media) {
+      console.warn(`Media ${mediaId} was not found, it is left out`);
+    }
+    return media;
+  }
+
   async updateMedia(
     id: string,
     imagesList: any[],
@@ -972,12 +982,12 @@ export class PostsService {
 
               if (!p.path) {
                 imageUpdateNeeded = true;
-                return this._mediaService.getMediaById(p.id, orgId);
+                return this.loadMedia(p.id, orgId);
               }
 
               // the normalizer may have replaced the file after the post was
               // composed; a record still processing publishes the original
-              const fresh = await this._mediaService.getMediaById(p.id, orgId);
+              const fresh = await this.loadMedia(p.id, orgId);
               if (fresh?.status === 'ready' && fresh.path !== p.path) {
                 imageUpdateNeeded = true;
                 return { ...p, name: fresh.name, path: fresh.path };

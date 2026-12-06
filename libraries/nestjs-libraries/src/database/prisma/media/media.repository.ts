@@ -147,11 +147,19 @@ export class MediaRepository {
     });
   }
 
-  getMediaById(id: string, orgId?: string) {
+  getMediaById(id: string) {
+    return this._media.model.media.findUnique({
+      where: {
+        id,
+      },
+    });
+  }
+
+  getMediaByIdForOrg(org: string, id: string) {
     return this._media.model.media.findFirst({
       where: {
         id,
-        ...(orgId ? { organizationId: orgId } : {}),
+        organizationId: org,
       },
     });
   }

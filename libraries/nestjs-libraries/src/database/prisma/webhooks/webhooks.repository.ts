@@ -5,7 +5,10 @@ import { v4 as uuidv4 } from 'uuid';
 
 @Injectable()
 export class WebhooksRepository {
-  constructor(private _webhooks: PrismaRepository<'webhooks' | 'integration'>) {}
+  constructor(
+    private _webhooks: PrismaRepository<'webhooks'>,
+    private _integration: PrismaRepository<'integration'>
+  ) {}
 
   getTotal(orgId: string) {
     return this._webhooks.model.webhooks.count({
@@ -68,7 +71,7 @@ export class WebhooksRepository {
     });
 
     // only channels of this workspace can be connected to the webhook
-    const integrations = await this._webhooks.model.integration.findMany({
+    const integrations = await this._integration.model.integration.findMany({
       where: {
         id: { in: body.integrations.map((integration) => integration.id) },
         organizationId: orgId,

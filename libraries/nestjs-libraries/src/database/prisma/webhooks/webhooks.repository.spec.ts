@@ -18,7 +18,7 @@ describe('WebhooksRepository.createWebhook', () => {
     };
     return {
       model,
-      repository: new WebhooksRepository({ model } as any),
+      repository: new WebhooksRepository({ model } as any, { model } as any),
     };
   };
 

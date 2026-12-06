@@ -480,6 +480,7 @@ export class AuthService {
       try {
         return await providerInstance.generateLink(...args);
       } catch (err) {
+        console.error(`Could not build the ${provider} login link:`, err);
         throw new BadRequestException(
           `Auth provider ${provider} is not available`
         );

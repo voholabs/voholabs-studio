@@ -44,7 +44,10 @@ async function start() {
       ],
       origin: [
         process.env.FRONTEND_URL,
-        ...(process.env.NODE_ENV !== 'production'
+        // the MCP inspector, for local development only
+        ...(['localhost', '127.0.0.1'].includes(
+          new URL(process.env.FRONTEND_URL || 'http://invalid').hostname
+        )
           ? ['http://localhost:6274']
           : []),
         ...(process.env.MAIN_URL ? [process.env.MAIN_URL] : []),
@@ -95,10 +98,7 @@ async function start() {
   app.useGlobalFilters(new PostValidationExceptionFilter());
   app.useGlobalFilters(new HttpExceptionFilter());
 
-  if (
-    process.env.NODE_ENV !== 'production' ||
-    process.env.ENABLE_SWAGGER === 'true'
-  ) {
+  if (process.env.ENABLE_SWAGGER === 'true') {
     loadSwagger(app);
   }
 

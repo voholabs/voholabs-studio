@@ -48,8 +48,8 @@ import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/po
 describe('PostsService.updateMedia', () => {
   const setup = () => {
     const media: any = {
-      getMediaById: jest.fn(async (id: string, orgId?: string) =>
-        id === 'm1' && (!orgId || orgId === 'org-1')
+      getMediaByIdForOrg: jest.fn(async (orgId: string, id: string) =>
+        id === 'm1' && orgId === 'org-1'
           ? { id, name: 'a.png', path: 'https://cdn.example.com/a.png' }
           : null
       ),
@@ -68,7 +68,7 @@ describe('PostsService.updateMedia', () => {
       false,
       'org-1'
     );
-    expect(media.getMediaById).toHaveBeenCalledWith('m1', 'org-1');
+    expect(media.getMediaByIdForOrg).toHaveBeenCalledWith('org-1', 'm1');
     expect(result).toHaveLength(1);
   });
 

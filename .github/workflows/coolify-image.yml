@@ -7,6 +7,7 @@ on:
   push:
     branches:
       - infra/coolify-image
+      - infra/coolify-image-development
       # Later triggers, switched off for now:
       # - main
   workflow_dispatch:

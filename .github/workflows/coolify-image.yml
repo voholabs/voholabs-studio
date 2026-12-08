@@ -1,0 +1,107 @@
+name: Build image (ghcr.io)
+
+# Builds the production image from Dockerfile.dev and pushes it to
+# ghcr.io/voholabs/voholabs-studio, tagged with the commit sha and the branch name.
+
+on:
+  push:
+    branches:
+      - infra/coolify-image
+      # Later triggers, switched off for now:
+      # - main
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or sha to build (default: the selected ref)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: image-${{ inputs.ref || github.ref }}
+  cancel-in-progress: ${{ !(github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development') }}
+
+env:
+  IMAGE: ghcr.io/voholabs/voholabs-studio
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Compute tags
+        id: meta
+        env:
+          INPUT_REF: ${{ inputs.ref || github.ref_name }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          branch="$(printf '%s' "$INPUT_REF" | sed 's#^refs/heads/##' | tr -c 'A-Za-z0-9._\n-' '-' | cut -c1-100)"
+          {
+            echo "sha=$sha"
+            echo "tags<<EOF"
+            echo "$IMAGE:$sha"
+            echo "$IMAGE:branch-$branch"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Compute build version
+        id: version
+        run: echo "value=$(tr -d '[:space:]' < version.txt)-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: ./Dockerfile.dev
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.meta.outputs.sha }}
+          build-args: |
+            NEXT_PUBLIC_VERSION=${{ steps.version.outputs.value }}
+          cache-from: type=gha,scope=voholabs-studio
+          cache-to: type=gha,mode=max,scope=voholabs-studio
+
+      - name: Job summary
+        run: |
+          {
+            echo "### Image"
+            echo
+            echo "- Reference: \`$IMAGE:${{ steps.meta.outputs.sha }}\`"
+            echo "- Digest: \`${{ steps.build.outputs.digest }}\`"
+            echo "- Pin by digest: \`$IMAGE@${{ steps.build.outputs.digest }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Deploy gate (not enabled yet): a later job would run here after the
+      # image is pushed, e.g.
+      # deploy:
+      #   needs: image
+      #   environment: <target>
+      #   steps: []

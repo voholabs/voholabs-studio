@@ -37,7 +37,111 @@ export interface FreeAllowance {
 
 export const FREE_DESCRIPTION = 'Included free';
 
-// Sum of quantity of SPEND entries for an action that were not refunded.
+// The posts a paid plan includes each month, applied inside a charge: up to
+// `units` charges of `keys` since `since`, of which at most `linkUnits` of
+// `linkKeys`. Each included charge is a zero SPEND with PLAN_DESCRIPTION, so
+// the ledger is the count: a refund gives its unit back. Beyond the allowance
+// the wallet pays when `walletPays`, else the charge throws
+// PlanAllowanceUsedError.
+export interface PlanAllowance {
+  keys: string[];
+  linkKeys: string[];
+  units: number;
+  linkUnits: number;
+  since: Date;
+  walletPays: boolean;
+}
+
+export const PLAN_DESCRIPTION = 'Included in your plan';
+
+export class PlanAllowanceUsedError extends Error {
+  constructor(public actionKey: string) {
+    super('The posts included in the plan this month are used up');
+  }
+}
+
+type PlanUse = Pick<WalletEntry, 'actionKey' | 'createdAt' | 'idempotencyKey'>;
+
+// The included charges standing for an allowance's actions since its start:
+// zero SPENDs written as included and not refunded.
+const planUsesQuery = async (
+  client: Pick<Prisma.TransactionClient, 'walletEntry'>,
+  organizationId: string,
+  plan: Pick<PlanAllowance, 'keys' | 'since'>
+): Promise<PlanUse[]> => {
+  const uses = await client.walletEntry.findMany({
+    where: {
+      organizationId,
+      type: WalletEntryType.SPEND,
+      actionKey: { in: plan.keys },
+      amount: 0,
+      description: PLAN_DESCRIPTION,
+      createdAt: { gte: plan.since },
+    },
+    select: { actionKey: true, createdAt: true, idempotencyKey: true },
+  });
+  if (!uses.length) {
+    return [];
+  }
+  const refunded = new Set(
+    (
+      await client.walletEntry.findMany({
+        where: {
+          idempotencyKey: { in: uses.map((u) => `refund:${u.idempotencyKey}`) },
+        },
+        select: { idempotencyKey: true },
+      })
+    ).map((r) => r.idempotencyKey)
+  );
+  return uses.filter((u) => !refunded.has(`refund:${u.idempotencyKey}`));
+};
+
+// Whether one more charge of `actionKey` fits the allowance, given its uses.
+export const planHasRoom = (
+  plan: PlanAllowance,
+  uses: Pick<PlanUse, 'actionKey'>[],
+  actionKey: string
+) =>
+  uses.length < plan.units &&
+  (!plan.linkKeys.includes(actionKey) ||
+    uses.filter((u) => plan.linkKeys.includes(u.actionKey || '')).length <
+      plan.linkUnits);
+
+// Whether a ledger entry is a charge the plan included.
+export const isPlanUse = (
+  entry: Pick<WalletEntry, 'type' | 'amount' | 'description'>
+) =>
+  entry.type === WalletEntryType.SPEND &&
+  entry.amount === 0 &&
+  entry.description === PLAN_DESCRIPTION;
+
+// Applies a plan allowance to a charge about to be written: inside it the
+// charge is included (zero, PLAN_DESCRIPTION); outside it the charge goes on
+// as priced, or throws PlanAllowanceUsedError when the wallet does not pay.
+// Returns whether it was included. Must run under the wallet lock.
+const applyPlan = async (
+  tx: WalletTx,
+  data: NewWalletEntry,
+  plan?: PlanAllowance
+) => {
+  if (!plan || !data.actionKey || !plan.keys.includes(data.actionKey)) {
+    return false;
+  }
+  const uses = await planUsesQuery(tx, data.organizationId, plan);
+  if (!planHasRoom(plan, uses, data.actionKey)) {
+    if (!plan.walletPays) {
+      throw new PlanAllowanceUsedError(data.actionKey);
+    }
+    return false;
+  }
+  data.amount = 0;
+  data.unitPrice = 0;
+  data.description = PLAN_DESCRIPTION;
+  return true;
+};
+
+// Sum of quantity of SPEND entries for an action that were not refunded,
+// leaving out the posts a plan included (they have an allowance of their own).
 const usedUnitsQuery = async (
   client: Pick<Prisma.TransactionClient, '$queryRaw'>,
   organizationId: string,
@@ -51,6 +155,7 @@ const usedUnitsQuery = async (
       AND s."type" = 'SPEND'
       AND s."actionKey" = ${actionKey}
       AND s."createdAt" >= ${since || new Date(0)}
+      AND s."description" <> ${PLAN_DESCRIPTION}
       AND NOT EXISTS (
         SELECT 1 FROM "WalletEntry" r
         WHERE r."idempotencyKey" = 'refund:' || s."idempotencyKey"
@@ -128,6 +233,7 @@ export interface SettleItem {
     description: string;
     reference?: string;
     free?: FreeAllowance;
+    plan?: PlanAllowance;
   } | null;
   // The standing charge was used up (the thing it paid for already
   // happened): charge again under the next key instead of keeping it, and
@@ -431,7 +537,9 @@ export class WalletRepository {
   // standing charge whose action changed (refund, then charge again) and
   // refunds what should no longer be charged. Throws InsufficientCreditsError
   // (with the net amount needed) and writes nothing when the balance does not
-  // cover the net amount it would take; giving credits back never fails.
+  // cover the net amount it would take, and PlanAllowanceUsedError the same
+  // way for a charge past a plan allowance the wallet does not pay for;
+  // giving credits back never fails.
   async settleCharges(
     organizationId: string,
     items: SettleItem[],
@@ -453,6 +561,11 @@ export class WalletRepository {
       const spends: (NewWalletEntry & { chargeKey: string })[] = [];
       const results: SettleResult[] = [];
       let net = 0;
+      // Plan allowances: their uses in the ledger (read once each), the
+      // included charges this settle refunds and the ones it writes.
+      const planUses = new Map<string, PlanUse[]>();
+      const planFreed: PlanUse[] = [];
+      const planAdded: PlanUse[] = [];
       for (const item of items) {
         const where = {
           organizationId,
@@ -484,6 +597,9 @@ export class WalletRepository {
             reference: standing!.reference || undefined,
           });
           net += standing!.amount;
+          if (isPlanUse(standing!)) {
+            planFreed.push(standing!);
+          }
         };
 
         if (!item.charge) {
@@ -524,8 +640,38 @@ export class WalletRepository {
         let unitPrice = item.charge.unitPrice;
         let description = item.charge.description;
         let meta: string | undefined;
+        const plan = item.charge.plan;
+        let included = false;
+        if (plan && plan.keys.includes(item.charge.actionKey)) {
+          const key = plan.keys.join(',');
+          if (!planUses.has(key)) {
+            planUses.set(key, await planUsesQuery(tx, organizationId, plan));
+          }
+          const counts = (u: PlanUse) =>
+            plan.keys.includes(u.actionKey || '') &&
+            u.createdAt.getTime() >= plan.since.getTime();
+          const freed = new Set(planFreed.map((u) => u.idempotencyKey));
+          const uses = planUses
+            .get(key)!
+            .filter((u) => !freed.has(u.idempotencyKey))
+            .concat(planAdded.filter(counts));
+          included = planHasRoom(plan, uses, item.charge.actionKey);
+          if (!included && !plan.walletPays) {
+            throw new PlanAllowanceUsedError(item.charge.actionKey);
+          }
+          if (included) {
+            amount = 0;
+            unitPrice = 0;
+            description = PLAN_DESCRIPTION;
+            planAdded.push({
+              actionKey: item.charge.actionKey,
+              createdAt: new Date(),
+              idempotencyKey: `${item.chargeKey}#${count + 1}`,
+            });
+          }
+        }
         const free = item.charge.free;
-        if (free && free.units > 0) {
+        if (!included && free && free.units > 0) {
           const used =
             (await usedUnitsQuery(
               tx,
@@ -534,7 +680,9 @@ export class WalletRepository {
               free.since
             )) +
             spends.filter(
-              (s) => s.actionKey === item.charge!.actionKey && s.amount === 0
+              (s) =>
+                s.actionKey === item.charge!.actionKey &&
+                s.description === FREE_DESCRIPTION
             ).length;
           if (used < free.units) {
             amount = 0;
@@ -624,6 +772,15 @@ export class WalletRepository {
       }),
       this._entry.model.walletEntry.count({ where }),
     ]);
+  }
+
+  // The charges a plan allowance included and that still stand (see
+  // PlanAllowance), for showing what is used.
+  planUses(
+    organizationId: string,
+    plan: Pick<PlanAllowance, 'keys' | 'since'>
+  ) {
+    return planUsesQuery(this._entry.model, organizationId, plan);
   }
 
   // Units of an action charged and not refunded, since a date (or ever), for
@@ -869,14 +1026,18 @@ export class WalletRepository {
   // free applies the action's free allowance under the same lock: units still
   // free are not charged, and a charge that is entirely free is written as a
   // zero SPEND ("Included free") so it counts against the allowance.
+  //
+  // plan applies a paid plan's included posts first, under the same lock (see
+  // PlanAllowance).
   async spend(
     entry: NewWalletEntry & {
       chargeKey: string;
       allowNegative?: boolean;
       free?: FreeAllowance;
+      plan?: PlanAllowance;
     }
   ) {
-    const { chargeKey, allowNegative, free, ...data } = entry;
+    const { chargeKey, allowNegative, free, plan, ...data } = entry;
     return this._transaction.model.$transaction(async (tx) => {
       await lockWallet(tx, data.organizationId);
 
@@ -901,7 +1062,9 @@ export class WalletRepository {
         return latest;
       }
 
-      await applyFree(tx, data, free);
+      if (!(await applyPlan(tx, data, plan))) {
+        await applyFree(tx, data, free);
+      }
 
       if (data.amount > 0) {
         const sum = await tx.walletEntry.aggregate({

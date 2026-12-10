@@ -202,13 +202,13 @@ If validation fails, the result contains output.errors describing what to fix; t
                 .number()
                 .optional()
                 .describe(
-                  'Credits taken from the wallet for this post and its replies, now, as it is scheduled (per occurrence for a repeating post)'
+                  'Credits taken from the wallet for this post and its replies, now, as it is scheduled (per occurrence for a repeating post). Posts the paid plan includes this month count as 0'
                 ),
               costWhenScheduled: z
                 .number()
                 .optional()
                 .describe(
-                  'For a draft: what it will take from the wallet once it is put on the schedule. Nothing is charged for a draft.'
+                  'For a draft: what it will take from the wallet once it is put on the schedule. Nothing is charged for a draft. Posts the paid plan includes this month count as 0'
                 ),
               walletWarning: z.string().optional(),
               previewUrl: z

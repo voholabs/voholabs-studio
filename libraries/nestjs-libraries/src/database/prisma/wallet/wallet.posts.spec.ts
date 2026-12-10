@@ -1,6 +1,8 @@
 import { HttpException } from '@nestjs/common';
 import {
   ChargePostRow,
+  PLAN_DESCRIPTION,
+  PlanAllowanceUsedError,
   WalletRepository,
 } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.repository';
 import {
@@ -34,7 +36,7 @@ const matches = (row: Row, where: Row = {}) =>
     return value === cond;
   });
 
-const fakeDb = () => {
+const fakeDb = (subscription: Row | null = null) => {
   const entries: Row[] = [];
   const wallets: Row[] = [];
   const start = Date.now();
@@ -92,6 +94,10 @@ const fakeDb = () => {
   const model: Row = {
     walletEntry,
     wallet,
+    // The workspace's Subscription row (none by default).
+    organization: {
+      findUnique: async () => ({ subscription }),
+    },
     billableAction: {
       findMany: async () => [
         action('x.post', 15000),
@@ -151,8 +157,10 @@ const post = (
   ...over,
 });
 
-const setup = (options: { balance?: number; topUp?: number } = {}) => {
-  const db = fakeDb();
+const setup = (
+  options: { balance?: number; topUp?: number; subscription?: Row } = {}
+) => {
+  const db = fakeDb(options.subscription || null);
   const repo = { model: db.model } as any;
   const repository = new WalletRepository(
     repo,
@@ -608,5 +616,354 @@ describe('WalletPostsService.assertCanSchedule', () => {
       plan({ group: 'g1', scheduled: 'keep' }),
     ]);
     expect(t.billing.autoTopUpFor).not.toHaveBeenCalled();
+  });
+});
+
+// The posts the paid Studio plan includes each month (WalletService.
+// postAllowance), against the same in-memory ledger. Limits are 3 posts, 1
+// with a link, so the edges are reached quickly.
+const DAY = 86_400_000;
+const PAID = {
+  subscriptionTier: 'BASE',
+  provider: 'studio-stripe',
+  identifier: 'sub_1',
+  cancelAt: new Date(Date.now() + 30 * DAY),
+  deletedAt: null,
+};
+
+describe('Posts the paid plan includes', () => {
+  // A paid workspace. `plus` gives it Plus: the wallet pays past the
+  // allowance. Without it, posts past the allowance are refused.
+  const paid = (
+    options: { balance?: number; plus?: boolean; subscription?: Row } = {}
+  ) => {
+    const t = setup({
+      balance: options.balance,
+      subscription: options.subscription || PAID,
+    });
+    (t.wallet.paysFromWallet as jest.Mock).mockResolvedValue(!!options.plus);
+    jest
+      .spyOn(t.wallet, 'unlockedKeys')
+      .mockResolvedValue(options.plus ? ['x'] : []);
+    jest
+      .spyOn(t.wallet, 'includedPostLimits')
+      .mockResolvedValue({ posts: 3, linkPosts: 1 });
+    return t;
+  };
+  const included = (t: ReturnType<typeof setup>) =>
+    t.spends().filter((e) => e.description === PLAN_DESCRIPTION);
+  const group = (name: string, posts: ChargePostRow[]) =>
+    posts.map((p) => ({ ...p, group: name }));
+
+  it('publishes a thread with an empty wallet and charges nothing', async () => {
+    const t = paid();
+    await t.ready();
+    t.setRows([post({ id: 'p1' }), post({ id: 'p2', parentPostId: 'p1' })]);
+    await settle(t);
+    expect(
+      t.spends().map((e) => [e.chargeKey, e.amount, e.description])
+    ).toEqual([
+      ['post:p1', 0, PLAN_DESCRIPTION],
+      ['post:p2', 0, PLAN_DESCRIPTION],
+    ]);
+    expect(await t.balance()).toBe(0);
+    // Publishing reuses the schedule's charge.
+    const entry = await t.wallet.charge({
+      organizationId: ORG,
+      actionKey: 'x.post',
+      chargeKey: 'post:p1',
+      reference: 'p1',
+    });
+    expect(entry.idempotencyKey).toBe('post:p1#1');
+    expect(t.spends()).toHaveLength(2);
+  });
+
+  it('schedules with an empty wallet: no 402 from the check before saving', async () => {
+    const t = paid();
+    await t.ready();
+    await expect(
+      t.service.assertCanSchedule(ORG, [
+        {
+          identifier: 'x',
+          values: [{ content: '<p>Hello</p>' }, { content: '<p>a.com</p>' }],
+          scheduled: true,
+        },
+      ])
+    ).resolves.toBe(undefined);
+    expect(t.billing.autoTopUpFor).not.toHaveBeenCalled();
+  });
+
+  it('includes one post with a link, then refuses the next one without Plus', async () => {
+    const t = paid();
+    await t.ready();
+    t.setRows([
+      ...group('g1', [post({ id: 'l1', content: '<p>see a.com</p>' })]),
+      ...group('g2', [post({ id: 'l2', content: '<p>see b.com</p>' })]),
+    ]);
+    await t.service.settleGroups(ORG, ['g1'], {
+      reason: REFUND_REASONS.edited,
+    });
+    expect(included(t).map((e) => e.actionKey)).toEqual(['x.post_link']);
+    const err = await t.service
+      .settleGroups(ORG, ['g2'], { reason: REFUND_REASONS.edited })
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(HttpException);
+    expect(err.getStatus()).toBe(402);
+    expect(err.getResponse()).toMatchObject({
+      wallet: true,
+      plus: true,
+      message:
+        'The X posts included in your plan this month are used up. With Plus, more are paid per post from wallet credits.',
+    });
+    expect(t.spends()).toHaveLength(1);
+    // A post without a link still fits.
+    t.setRows(group('g3', [post({ id: 'n1' })]));
+    await t.service.settleGroups(ORG, ['g3'], {
+      reason: REFUND_REASONS.edited,
+    });
+    expect(included(t)).toHaveLength(2);
+  });
+
+  it('refuses past the allowance before saving, without Plus', async () => {
+    const t = paid();
+    await t.ready();
+    const err = await t.service
+      .assertCanSchedule(ORG, [
+        {
+          identifier: 'x',
+          values: ['a', 'b', 'c', 'd'].map((c) => ({ content: `<p>${c}</p>` })),
+          scheduled: true,
+        },
+      ])
+      .catch((e) => e);
+    expect(err.getStatus()).toBe(402);
+    expect(err.getResponse()).toMatchObject({ plus: true });
+  });
+
+  it('counts the included posts once across several channels in one save', async () => {
+    const t = paid();
+    await t.ready();
+    const channel = (content: string) => ({
+      identifier: 'x',
+      values: [{ content: `<p>${content}</p>` }, { content: '<p>more</p>' }],
+      scheduled: true as const,
+    });
+    const err = await t.service
+      .assertCanSchedule(ORG, [channel('one'), channel('two')])
+      .catch((e) => e);
+    expect(err.getStatus()).toBe(402);
+    await expect(
+      t.service.assertCanSchedule(ORG, [channel('one')])
+    ).resolves.toBe(undefined);
+  });
+
+  it('charges the wallet past the allowance with Plus, exactly as before', async () => {
+    const t = paid({ balance: 10000, plus: true });
+    await t.ready();
+    t.setRows(
+      ['p1', 'p2', 'p3', 'p4'].map((id, i) =>
+        post({ id, parentPostId: i ? 'p1' : null })
+      )
+    );
+    await settle(t);
+    expect(t.spends().map((e) => e.amount)).toEqual([0, 0, 0, -PLAIN]);
+    expect(await t.balance()).toBe(10000 - PLAIN);
+  });
+
+  it('refuses past the allowance with Plus and too few credits, with the usual 402', async () => {
+    const t = paid({ balance: 0, plus: true });
+    await t.ready();
+    t.setRows(
+      ['p1', 'p2', 'p3', 'p4'].map((id, i) =>
+        post({ id, parentPostId: i ? 'p1' : null })
+      )
+    );
+    const err = await settle(t).catch((e) => e);
+    expect(err.getStatus()).toBe(402);
+    expect(err.getResponse()).toMatchObject({ wallet: true });
+    expect(t.spends()).toHaveLength(0);
+  });
+
+  it('counts a post once however often it is settled, retried or replayed', async () => {
+    const t = paid();
+    await t.ready();
+    t.setRows([post({ id: 'p1' })]);
+    await settle(t);
+    await settle(t);
+    for (let i = 0; i < 3; i++) {
+      await t.wallet.charge({
+        organizationId: ORG,
+        actionKey: 'x.post',
+        chargeKey: 'post:p1',
+        reference: 'p1',
+      });
+    }
+    expect(included(t)).toHaveLength(1);
+    expect((await t.wallet.postAllowanceUsage(ORG))[0].posts.used).toBe(1);
+  });
+
+  it('keeps the unit of an edited post, and moves it to a link when one is added', async () => {
+    const t = paid();
+    await t.ready();
+    t.setRows([post({ id: 'p1' })]);
+    await settle(t);
+    t.setRows([post({ id: 'p1', content: '<p>Hello again</p>' })]);
+    await settle(t);
+    expect(included(t)).toHaveLength(1);
+    t.setRows([post({ id: 'p1', content: '<p>now a.com</p>' })]);
+    await settle(t);
+    const [usage] = await t.wallet.postAllowanceUsage(ORG);
+    expect(usage.posts).toEqual({ used: 1, limit: 3 });
+    expect(usage.links).toEqual({ used: 1, limit: 1 });
+  });
+
+  it('gives the unit back when the publish fails, and the retry uses one again', async () => {
+    const t = paid();
+    await t.ready();
+    const charge = () =>
+      t.wallet.charge({
+        organizationId: ORG,
+        actionKey: 'x.post',
+        chargeKey: 'post:q1',
+        reference: 'q1',
+      });
+    const entry = await charge();
+    expect(entry.description).toBe(PLAN_DESCRIPTION);
+    expect((await t.wallet.postAllowanceUsage(ORG))[0].posts.used).toBe(1);
+    await t.wallet.refund(entry.idempotencyKey!, REFUND_REASONS.notSent);
+    expect((await t.wallet.postAllowanceUsage(ORG))[0].posts.used).toBe(0);
+    const again = await charge();
+    expect(again.idempotencyKey).toBe('post:q1#2');
+    expect((await t.wallet.postAllowanceUsage(ORG))[0].posts.used).toBe(1);
+  });
+
+  it('refuses a publish past the allowance without Plus, and never touches the balance', async () => {
+    const t = paid({ balance: 5000 });
+    await t.ready();
+    for (const id of ['a', 'b', 'c']) {
+      await t.wallet.charge({
+        organizationId: ORG,
+        actionKey: 'x.post',
+        chargeKey: `post:${id}`,
+      });
+    }
+    await expect(
+      t.wallet.charge({
+        organizationId: ORG,
+        actionKey: 'x.post',
+        chargeKey: 'post:d',
+      })
+    ).rejects.toBeInstanceOf(PlanAllowanceUsedError);
+    expect(await t.balance()).toBe(5000);
+  });
+
+  it('counts a repost as a post', async () => {
+    const t = paid();
+    await t.ready();
+    const plan = await t.wallet.planAllowance(ORG, 'x.repost');
+    expect(plan?.keys).toContain('x.repost');
+    expect(plan?.linkKeys).toEqual(['x.post_link']);
+    expect(await t.wallet.planAllowance(ORG, 'x.post_read')).toBeUndefined();
+  });
+
+  it('starts again each UTC calendar month', async () => {
+    const t = paid();
+    await t.ready();
+    const now = new Date();
+    const lastMonth = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 20)
+    );
+    for (const id of ['a', 'b', 'c']) {
+      t.db.entries.push({
+        id: `old-${id}`,
+        organizationId: ORG,
+        type: 'SPEND',
+        actionKey: 'x.post',
+        amount: 0,
+        quantity: 1,
+        description: PLAN_DESCRIPTION,
+        chargeKey: `post:${id}`,
+        idempotencyKey: `post:${id}#1`,
+        createdAt: lastMonth,
+      });
+    }
+    t.setRows([post({ id: 'p1' })]);
+    await settle(t);
+    expect(t.spends().find((e) => e.chargeKey === 'post:p1')).toMatchObject({
+      amount: 0,
+      description: PLAN_DESCRIPTION,
+    });
+    expect((await t.wallet.postAllowanceUsage(ORG))[0].posts.used).toBe(1);
+  });
+
+  it('prices included posts at 0 for the composer and the agent, never short', async () => {
+    const t = paid();
+    await t.ready();
+    const estimate = await t.wallet.estimateContents(ORG, 'x', [
+      '<p>Hello</p>',
+      '<p>a.com</p>',
+      '<p>b.com</p>',
+    ]);
+    expect(estimate.items).toEqual([
+      { actionKey: 'x.post', price: 0, included: true },
+      { actionKey: 'x.post_link', price: 0, included: true },
+      { actionKey: 'x.post_link', price: LINK },
+    ]);
+    expect(estimate.price).toBe(LINK);
+  });
+
+  it('is not short when nothing is due, even below zero', async () => {
+    const t = paid();
+    await t.ready();
+    await t.credit(-500);
+    const estimate = await t.wallet.estimateContents(ORG, 'x', ['<p>Hi</p>']);
+    expect(estimate.due).toBe(0);
+    expect(estimate.short).toBe(false);
+  });
+
+  it.each([
+    ['the trial', { ...PAID, subscriptionTier: 'TRIAL' }],
+    ['a free window', { ...PAID, provider: 'stripe' }],
+    [
+      'a free window with its card',
+      { ...PAID, provider: 'studio-stripe-window' },
+    ],
+    [
+      'the legacy plan',
+      { ...PAID, subscriptionTier: 'PRO', provider: 'stripe' },
+    ],
+    ['a whitelist without an end', { ...PAID, cancelAt: null }],
+    [
+      'a paid plan that ended',
+      { ...PAID, cancelAt: new Date(Date.now() - DAY) },
+    ],
+  ])(
+    'leaves %s paying per post from the wallet',
+    async (_name, subscription) => {
+      const t = setup({ balance: 10000, subscription });
+      await t.ready();
+      expect(await t.wallet.postAllowance(ORG)).toBeUndefined();
+      t.setRows([post({ id: 'p1' })]);
+      await settle(t);
+      expect(t.spends().map((e) => e.amount)).toEqual([-PLAIN]);
+    }
+  );
+
+  it('leaves a workspace without a row paying per post from the wallet', async () => {
+    const t = setup({ balance: 10000 });
+    await t.ready();
+    expect(await t.wallet.postAllowance(ORG)).toBeUndefined();
+    expect(await t.wallet.postAllowanceUsage(ORG)).toEqual([]);
+    t.setRows([post({ id: 'p1' })]);
+    await settle(t);
+    expect(t.spends().map((e) => e.amount)).toEqual([-PLAIN]);
+  });
+
+  it('reads the limits from the settings, 100 and 10 when unset', async () => {
+    const t = setup();
+    expect(await t.wallet.includedPostLimits()).toEqual({
+      posts: 100,
+      linkPosts: 10,
+    });
   });
 });

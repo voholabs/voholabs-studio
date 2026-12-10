@@ -101,7 +101,7 @@ On a workspace that pays for the channel from its wallet, QUEUE pays for the pos
           .number()
           .optional()
           .describe(
-            'Credits taken from the wallet for this post and its replies, now, as it goes on the schedule'
+            'Credits taken from the wallet for this post and its replies, now, as it goes on the schedule. Posts the paid plan includes this month count as 0'
           ),
         walletWarning: z.string().optional(),
         error: z.string().optional(),

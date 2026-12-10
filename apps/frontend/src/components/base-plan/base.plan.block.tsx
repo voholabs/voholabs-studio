@@ -140,6 +140,35 @@ const PlanActions: FC<{ plan: BasePlanState }> = ({ plan }) => {
   );
 };
 
+// The posts the paid plan includes, as used this month, one line per channel
+// charged per post. Nothing when the plan includes none.
+const IncludedPostsUsed: FC<{ plan: BasePlanState }> = ({ plan }) => {
+  const t = useT();
+  if (!plan.includedPostsUsed?.length) {
+    return null;
+  }
+  return (
+    <div className="flex flex-col gap-[4px] text-[14px] leading-[1.55]">
+      {plan.includedPostsUsed.map((usage) => (
+        <div key={usage.provider} className="tabular-nums">
+          {t(
+            'base_plan_included_posts_used',
+            '{{name}} posts this month: {{used}} of {{limit}} (links: {{linksUsed}} of {{linksLimit}})',
+            {
+              name: usage.name,
+              used: usage.posts.used,
+              limit: usage.posts.limit,
+              linksUsed: usage.links.used,
+              linksLimit: usage.links.limit,
+              interpolation: { escapeValue: false },
+            }
+          )}
+        </div>
+      ))}
+    </div>
+  );
+};
+
 // What the line under the heading says for a running subscription.
 const subscriptionLine = (
   t: ReturnType<typeof useT>,
@@ -331,9 +360,12 @@ export const BasePlanBlock: FC = () => {
             {subscriptionLine(t, plan, date)}
           </div>
           {plan.state === 'trial' && <BasePlanTrialLimits offer={plan.offer} />}
+          <IncludedPostsUsed plan={plan} />
           <PlanActions plan={plan} />
         </>
       )}
+
+      {plan.state === 'plus' && <IncludedPostsUsed plan={plan} />}
     </div>
   );
 };

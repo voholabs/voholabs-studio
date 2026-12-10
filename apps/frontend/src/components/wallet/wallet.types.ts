@@ -136,7 +136,8 @@ export interface SupportedChannel {
 
 // POST /wallet/estimate: what publishing these contents to a provider costs.
 export interface WalletEstimate {
-  items: { actionKey: string; price: number }[];
+  // `included`: one of the posts the paid plan includes this month (price 0).
+  items: { actionKey: string; price: number; included?: boolean }[];
   // Per occurrence when the post repeats.
   price: number;
   // What the edited post group already paid (0 for a new post).

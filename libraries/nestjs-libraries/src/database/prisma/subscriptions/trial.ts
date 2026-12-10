@@ -348,6 +348,13 @@ export const planStateOf = (org?: AccessOrganization | null): PlanState => {
   return subscription?.provider === BASE_PROVIDER ? 'paid' : 'window';
 };
 
+// The base plan paid through Stripe (`paid` above), read from the row alone,
+// so Plus on the wallet does not hide it: what the plan's included posts go
+// with (WalletService.postAllowance). Not the trial, a free window, the
+// legacy plan or a row that has ended.
+export const isPaidBasePlan = (subscription?: AccessSubscription | null) =>
+  planStateOf({ subscription }) === 'paid';
+
 // A free window whose base plan subscription is already set up: the card is
 // on file and the first payment is taken when the window ends.
 export const isWindowSubscription = (org?: AccessOrganization | null) =>

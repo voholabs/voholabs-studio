@@ -96,8 +96,10 @@ export const postCost = async (
 };
 
 // Units of credit a post and its replies take from this workspace's wallet,
-// or undefined when it does not pay for this channel from the wallet. Never
-// throws: the cost only ever adds information.
+// or undefined when it does not pay for this channel from the wallet. Posts
+// the paid plan still includes this month count as 0, by the rule that
+// charges them (WalletService.postContentsPrice). Never throws: the cost
+// only ever adds information.
 export const walletPostCost = async (
   wallet: WalletService,
   organization: any,
@@ -112,7 +114,16 @@ export const walletPostCost = async (
     ) {
       return undefined;
     }
-    return await postCost(wallet, identifier, contents);
+    const items = await wallet.postContentsPrice(
+      organization.id,
+      identifier,
+      contents
+    );
+    // A content without a price row leaves no item: nothing is guessed.
+    if (items.length !== contents.length) {
+      return undefined;
+    }
+    return items.reduce((sum, item) => sum + item.price, 0);
   } catch (err) {
     return undefined;
   }

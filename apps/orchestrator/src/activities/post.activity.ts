@@ -10,6 +10,7 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { stripLinks } from '@gitroom/helpers/utils/strip.links';
 import {
+  includedPostsUsedMessage,
   InsufficientCreditsError,
   notEnoughCreditsMessage,
   postOccurrenceChargeKey,
@@ -23,6 +24,7 @@ import {
 import { Context } from '@temporalio/activity';
 import { WalletBillingService } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.billing.service';
 import { walletAlert } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.alert';
+import { PlanAllowanceUsedError } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.repository';
 import { withWalletPublish } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.x';
 import {
   Activity,
@@ -160,9 +162,10 @@ export class PostActivity {
     }
   }
 
-  // A channel the free plan locks is open to a paid plan, or to a
-  // pay-as-you-go workspace that pays per post from its wallet. Throws when
-  // neither applies, and returns whether this workspace pays from its wallet.
+  // A channel the free plan locks is open to a paid plan, to a pay-as-you-go
+  // workspace that pays per post from its wallet, and to a plan that includes
+  // posts to it (charged at 0 while they last, see chargeForPost). Throws
+  // when none applies, and returns whether the post goes through the wallet.
   private async paysFromWallet(integration: Integration) {
     if (!providerNeedsPaidPlan(integration.providerIdentifier)) {
       return false;
@@ -175,10 +178,14 @@ export class PostActivity {
       return false;
     }
     if (
-      await this._walletService.unlocksProvider(
+      (await this._walletService.unlocksProvider(
         integration.organizationId,
         integration.providerIdentifier
-      )
+      )) ||
+      (await this._walletService.includesPosts(
+        integration.organizationId,
+        integration.providerIdentifier
+      ))
     ) {
       return true;
     }
@@ -196,8 +203,10 @@ export class PostActivity {
   // The credits for one post as it is published. A post is paid when it is
   // scheduled, so this normally finds that charge and takes nothing more; a
   // post queued before that (or a repeat occurrence) is charged now, priced
-  // on the text sent to the network. Returns the charge to give back if
-  // publishing then fails.
+  // on the text sent to the network. A post the plan includes is charged at
+  // 0 and counts against the month's included posts; past them, a workspace
+  // the wallet does not pay for is refused (includedPostsUsedMessage). Returns the
+  // charge to give back if publishing then fails.
   private async chargeForPost(
     integration: Integration,
     post: { id: string; message: string },
@@ -228,11 +237,20 @@ export class PostActivity {
           notEnoughCreditsMessage()
         );
       }
+      if (err instanceof PlanAllowanceUsedError) {
+        throw new BadBody(
+          integration.providerIdentifier,
+          '',
+          '',
+          includedPostsUsedMessage(integration.providerIdentifier)
+        );
+      }
       throw err;
     }
   }
 
-  // Gives back the credits taken for a post the network did not publish.
+  // Gives back the credits taken for a post the network did not publish (or
+  // its included post, for a charge the plan included).
   private async refundPost(
     integration: Integration,
     postId: string,

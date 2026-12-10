@@ -3309,6 +3309,10 @@
                 },
                 "credits": {
                   "type": "number"
+                },
+                "includedInPlan": {
+                  "type": "boolean",
+                  "description": "One of the posts the paid plan includes this month, at 0 credits"
                 }
               }
             }

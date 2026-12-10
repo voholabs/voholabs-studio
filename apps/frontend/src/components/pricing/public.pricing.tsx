@@ -93,7 +93,7 @@ export const PublicPricing: FC<{
     </Link>
   ) : (
     <Link href="/auth" className={clsx(BTN_PRIMARY, 'shrink-0')}>
-      {t('pricing_start_free', 'Start 7-day free trial')}
+      {t('pricing_start_free', 'Start 14-day free trial')}
     </Link>
   );
 
@@ -179,7 +179,7 @@ export const PublicPricing: FC<{
             <h2 className="text-[20px] font-[600]">
               {t(
                 'pricing_cta_title_plus',
-                'Start with a 7-day free trial, get Plus when you need more'
+                'Start with a 14-day free trial, get Plus when you need more'
               )}
             </h2>
             <p className="text-[14px] text-textItemBlur">

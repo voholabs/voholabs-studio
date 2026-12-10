@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 
 const TITLE = 'Pricing · Voholabs Studio';
 const DESCRIPTION =
-  "Voholabs Studio pricing: a monthly or yearly subscription with a 7-day free trial. Most channels are included; paid actions use prepaid credits at the provider's price.";
+  "Voholabs Studio pricing: a monthly or yearly subscription with a 14-day free trial. Most channels are included; paid actions use prepaid credits at the provider's price.";
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -90,7 +90,7 @@ const jsonLd = (prices: PublicPrices | null) => {
   const offers: Record<string, unknown>[] = [
     {
       '@type': 'Offer',
-      name: `${plan?.trialDays || 7}-day free trial`,
+      name: `${plan?.trialDays || 14}-day free trial`,
       price: 0,
       priceCurrency: plan?.currency || prices?.currency || 'USD',
       url: `${base}/auth`,

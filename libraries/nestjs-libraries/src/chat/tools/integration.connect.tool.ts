@@ -28,7 +28,7 @@ export class IntegrationConnectTool implements AgentToolInterface {
         },
       },
       description: `
-Creates a link that adds (connects) a new social media channel to Voholabs Studio: an account, a profile, a page or a business page, for example a Facebook Page, a LinkedIn Page or Google My Business.
+Creates a link that adds (connects) a new social media channel to Voholabs Studio: an account, a profile, a page or a business page, for example a Facebook Page or a LinkedIn Page.
 Returns the URL of a Voholabs Studio page. The user opens it in a browser, reads what connecting the channel means, and continues to the platform to sign in and approve the access.
 The channel is added only after the user completes that page, and is listed with the other integrations afterwards. The URL works for one hour.
 With a redirectUrl the browser is sent to that address once the channel is connected, and the page names that website before the user continues. Without it a user who is signed in lands on their calendar, and anyone else sees a confirmation that the channel is connected.

@@ -12,6 +12,7 @@ import { FacebookProvider } from '@gitroom/nestjs-libraries/integrations/social/
 import { InstagramProvider } from '@gitroom/nestjs-libraries/integrations/social/instagram.provider';
 import { YoutubeProvider } from '@gitroom/nestjs-libraries/integrations/social/youtube.provider';
 import { TiktokProvider } from '@gitroom/nestjs-libraries/integrations/social/tiktok.provider';
+import { ENABLED_PROVIDERS } from '@gitroom/nestjs-libraries/integrations/enabled.providers';
 import { TiktokBusinessProvider } from '@gitroom/nestjs-libraries/integrations/social/tiktok.business.provider';
 import { PinterestProvider } from '@gitroom/nestjs-libraries/integrations/social/pinterest.provider';
 import { DribbbleProvider } from '@gitroom/nestjs-libraries/integrations/social/dribbble.provider';
@@ -285,6 +286,7 @@ export class IntegrationManager {
     return socialIntegrationList
       .filter(
         (p) =>
+          ENABLED_PROVIDERS.includes(p.identifier) &&
           !this.isHiddenProvider(p.identifier) &&
           !p.externalUrl &&
           !p.customFields &&

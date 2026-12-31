@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common';
 import z from 'zod';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import { WalletService } from '@gitroom/nestjs-libraries/database/prisma/wallet/wallet.service';
+import { planStateOf } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/trial';
 import {
   creditsText,
   onPaidPlan,
@@ -11,8 +12,8 @@ import {
 } from '@gitroom/nestjs-libraries/chat/tools/wallet.shared';
 
 // The plan behind the account and whether its usage is metered in credits.
-// A paid plan never touches the wallet; Plus and the free plan carry the
-// balance. Never throws: a wallet that cannot be read leaves the credits out.
+// A paid plan never touches the wallet; Plus, the Studio plan and the free plan
+// carry the balance. Never throws: a wallet that cannot be read leaves the credits out.
 const planInfo = async (wallet: WalletService, organization: any) => {
   if (onPaidPlan(organization)) {
     return {
@@ -31,6 +32,8 @@ const planInfo = async (wallet: WalletService, organization: any) => {
         ? ('plus' as const)
         : access.legacy
         ? ('payg' as const)
+        : ['paid', 'included'].includes(planStateOf(organization))
+        ? ('studio' as const)
         : ('free' as const),
       creditsMetered: true,
       credits: access.plus
@@ -80,10 +83,10 @@ This is the account itself, which is different from the customers returned by gr
             'The site this account lives on, which distinguishes the live instance from a test one'
           ),
         plan: z
-          .enum(['paid', 'plus', 'payg', 'free'])
+          .enum(['paid', 'plus', 'payg', 'studio', 'free'])
           .optional()
           .describe(
-            'The plan: "paid" (Apex or other granted access; usage not metered in credits), "plus", "payg" (pay-as-you-go from before Plus: top-ups and the paid features open without Plus), or "free" (the Studio plan or its trial, without Plus; any credits left still work)'
+            'The plan: "paid" (Apex or other granted access; usage not metered in credits), "plus", "payg" (pay-as-you-go from before Plus: top-ups and the paid features open without Plus), "studio" (an active Studio plan, without Plus; scheduling and publishing are included, and any credits left still work), or "free" (the trial, a free period or no active plan, without Plus; any credits left still work)'
           ),
         creditsMetered: z
           .boolean()

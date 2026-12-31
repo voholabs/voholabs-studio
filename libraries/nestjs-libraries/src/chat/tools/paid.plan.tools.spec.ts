@@ -267,6 +267,24 @@ describe('accountInfo', () => {
     });
   });
 
+  it.each([
+    ['paid through Stripe', 'studio-stripe', '2999-01-01', 'studio'],
+    ['without an end', 'stripe', null, 'studio'],
+    ['in its free window', 'studio-stripe-window', '2999-01-01', 'free'],
+    ['that has ended', 'studio-stripe', '2020-01-01', 'free'],
+  ])('names a Studio plan %s', async (_, provider, cancelAt, plan) => {
+    const { tool } = make(false);
+    expect(
+      await tool.execute(
+        {},
+        context({
+          ...ORG,
+          subscription: { subscriptionTier: 'BASE', provider, cancelAt },
+        })
+      )
+    ).toMatchObject({ plan, creditsMetered: true, balance: 417.3 });
+  });
+
   it('names pay-as-you-go from before Plus', async () => {
     const { tool } = make(false, false, true);
     expect(await tool.execute({}, context(ORG))).toMatchObject({
